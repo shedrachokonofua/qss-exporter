@@ -1,6 +1,6 @@
 # QSS Exporter — Product Requirements
 
-**Status:** Draft 2 (hardened per independent review 2026-07-12)
+**Status:** Draft 3 (committed scope — full probe-reachable surface ships v1; 2026-07-12)
 **Project:** `qss-exporter`
 **Primary environment:** Aether homelab
 **Target device:** QNAP QSW-M3216R-8S8T managed switch (QSS firmware, API **v2**)
@@ -17,9 +17,10 @@ purpose-built bridge over the switch's private QSS REST API.
 
 It produces two data products: **Prometheus metrics** (health, per-port traffic
 and errors, per-SFP optical, thermals) and **structured observations** (L2
-identity/topology). v1 is **metrics-first**; the observation product (LLDP, MAC
-FDB) ships only once its cardinality/retention contract (§9.12–§9.13, §10) is
-defined.
+identity/topology — LLDP neighbors and the full MAC forwarding table). **Both ship
+in v1.** The observation product carries a concrete cardinality/retention contract
+(§9.12–§9.13, §10) with hard caps set in this document — that contract is a build
+input, not a gate that defers the feature.
 
 The exporter runs on `monitoring-stack` and scrapes the switch **remotely**. It
 authenticates once, reuses one session, and never mutates the device.
@@ -35,11 +36,13 @@ Claims in this document are tagged with how far they were verified. These are
 - **[M] semantics-verified** — counter monotonicity, reset/reboot behavior known.
 - **[C] cardinality-bounded** — a hard maximum on series/observations is known.
 
-A requirement built on data below the needed level is marked **candidate** and
-must be backed by a captured fixture before it becomes a shipped collector. No
-metric or observation is published from a `candidate` source until it reaches at
-least **[R][S][U]** (and **[M]** for counters, **[C]** for anything labeled/emitted
-per-entity).
+These levels are a **per-item build checklist**, not a gate on whether a capability
+ships. Everything in §7.1 is committed to v1; the tags say what work remains to
+emit each value *correctly* — capture the fixture, calibrate the unit, confirm the
+counter reset. Where a level is not yet met, the value still ships in its safe form
+(a raw/untyped gauge before `[M]`, a unit-suffixed metric only once `[U]` is met, a
+bounded aggregate + capped observation before a full fixture). The rule is "verify
+before trusting `rate()`/units," never "verify before including."
 
 ## 2. Vision
 
@@ -48,10 +51,12 @@ host's uplink, the edge devices, and the inter-VLAN trunk pass through it. Its
 per-port counters, per-SFP optical health, and learned topology are signals **no
 host-side exporter can see**. Surfaced as metrics and observations, they let
 operators — and estate correlation (Argos) — reason about uplink transceiver
-degradation, port faults, and switch health. Ambition is in **coverage**, within
-reason: only probe-verified data becomes a shipped requirement; cardinality
-stays bounded; the exporter complements — never duplicates — the host, router,
-and GigaHub exporters.
+degradation, port faults, and switch health. Ambition is in **coverage**: every
+probe-reachable capability the switch exposes is committed to the product —
+per-port counters, per-SFP optical, thermals, the full MAC table, and LLDP.
+Cardinality stays bounded (identity is observations with hard caps, never labels);
+the exporter complements — never duplicates — the host, router, and GigaHub
+exporters.
 
 ## 3. Product principles
 
@@ -153,23 +158,31 @@ exporter.
 
 ## 7. Scope
 
-### 7.1 Initial product scope (verified sources only)
-Runtime, config, health endpoints, self-observability; QSS v2 session
-management; collectors whose sources reach **[R][S][U]** (§8/§9): device
-identity, sensors, port statistics, port status, per-SFP DDM (units pending —
-candidate until calibrated). Prometheus metrics output; read-only `check`;
-Aether deployment.
+### 7.1 Initial product scope (v1 — committed)
+Runtime, config, health endpoints, self-observability; QSS v2 session management;
+and collectors for **every §8 probe-reachable source**: device identity, sensors,
+port statistics, port status, per-SFP DDM, cable diagnostics, FEC, LAG, plus the
+L2 observation product — the **full MAC forwarding table** and **LLDP neighbors**.
+Prometheus metrics + bounded observations output; read-only `check`; Aether
+deployment. Per-item verification (counter semantics, DDM units, schema, caps) is
+build work tracked by the §1a tags — it shapes *how* each value emits, not whether
+the collector ships.
 
-### 7.2 Candidate scope (probe-reachable, schema NOT yet verified)
-Cable diagnostics, FEC, LACP status, LLDP observations, MAC FDB observations,
-optional syslog→Loki. Endpoints returned arrays **[R]** but their fields/enums/
-units/semantics/cardinality are unverified — each requires a captured fixture
-before promotion.
+### 7.2 Build-time verification and probe-expansion (within committed scope)
+Open work done during the build against captured fixtures — the capability is in
+v1; only the emission form waits on it: port-counter width/reset (§8.3), DDM
+power/bias units (§8.5), cable/FEC/LACP field schemas, LLDP/MAC caps (§9.12–9.13).
+Plus **probe-to-ship** items where the device may or may not serve the data —
+**ARP/IPv6 neighbor tables** (`arp/count` returned 500; probe the table endpoints)
+and a **switch uptime/boot signal** for reboot detection (absent from `info`/
+`board`). These ship if the probe finds them populated; their only gate is the
+device exposing them, not our discipline.
 
 ### 7.3 Out of scope / not present
-PoE (endpoint 400s — non-PoE switch). VLAN membership, ARP/IPv6 neighbor tables,
-loop-protect, RMON, per-port resource/breakout exist in the ~212-endpoint v2 map
-but are unprobed.
+PoE (endpoint 400s — non-PoE switch, confirmed). Loop-protect, RMON, per-port
+resource/breakout, and standalone VLAN-membership endpoints are unprobed and
+low-value here — deferred, expand on demand. (Per-VLAN association already surfaces
+via the MAC FDB `VLAN` field, §9.13.)
 
 ## 8. Verified live findings
 
@@ -187,35 +200,36 @@ per §1a.
 Units: °C, RPM. PHY→physical-port mapping assumed 1:1 with RJ45 ports 1–8 —
 **verify mapping** before labeling per port ([S] partial).
 
-### 8.3 Port statistics — [R][S], counter semantics candidate — `GET /api/v2/ports/statistics`
+### 8.3 Port statistics — [R][S]; counter semantics = build task — `GET /api/v2/ports/statistics`
 `array[24]` (16 physical + 8 LAG). Each `{key, val:{RxOctets, RxErrors, TxOctets, FCSErrors}}`.
-Observed port 1: `RxOctets 6416488521050`, `TxOctets 12042657408975`. These
-values **exceed 32-bit**, which shows they are not ordinary 32-bit octet counts
-at this instant — but the **declared width, wrap behavior, and reset/reboot
-semantics are NOT verified [M pending]**. Requirement: parse as unbounded
-integers, capture repeated samples + a post-reboot sample to establish
-monotonicity/width before relying on `rate()`. At 10/25 Gb/s a 32-bit octet
-counter wraps in ~3.4/1.4 s, so width verification is mandatory, not cosmetic.
-`RxErrors`/`FCSErrors` semantics (per-what, reset) are likewise **candidate**.
+Observed port 1: `RxOctets 6416488521050`, `TxOctets 12042657408975` — both far
+exceed 32-bit, so these are wide counters. **Ships in v1.** Declared width, wrap,
+and reset/reboot behavior are not yet confirmed `[M]`: until they are, publish the
+raw values as untyped/gauge and derive rate dashboard-side, then flip to `_total`
+once a repeated + post-reboot sample confirms monotonicity. At 10/25 Gb/s a 32-bit
+octet counter wraps in ~3.4/1.4 s, so width confirmation is a real correctness
+task, not a reason to withhold the data. `RxErrors`/`FCSErrors` ship the same way.
 
-### 8.4 Port status — [R], schema candidate — `GET /api/v2/ports/status`
-Per-port link + speed. Field shape, speed unit, and whether speed is capability
-vs negotiated are **unverified** — candidate.
+### 8.4 Port status — [R]; schema = build task — `GET /api/v2/ports/status`
+Per-port link + speed. **Ships in v1.** Field shape, speed unit, and capability-
+vs-negotiated speed are confirmed during the build; `link_up` ships immediately,
+speed as a numeric gauge once its unit is pinned (§9.8).
 
-### 8.5 Per-SFP optical DDM — [R][S], units candidate — `GET /api/v2/ports/ddm/status`
+### 8.5 Per-SFP optical DDM — [R][S]; power/bias units = build task — `GET /api/v2/ports/ddm/status`
 `array[16]`. RJ45 ports 1–8 = zeros; SFP28 ports 9–16 populated when a
 transceiver is present. Observed port 9 `{Temperature:49.785, Vcc:3.26, TxBias:6.742, TxPower:0.456, RxPower:0.453}`; ports 10–13 similar; 14–16 empty (0).
-**Units:** Temperature °C and Vcc V appear direct; `TxBias` appears mA;
-`TxPower`/`RxPower` are **UNCONFIRMED** (~0.45 — plausibly mW ≈ −3.5 dBm, but not
-verified). Power/bias metrics are **candidate until [U] calibrated** and MUST NOT
-be published before then (§9.9).
+**All of DDM ships in v1.** Temperature (°C) and Vcc (V) are direct and ship now.
+`TxBias` (mA), `TxPower`/`RxPower` (~0.45 — plausibly mW ≈ −3.5 dBm) ship with the
+**confirmed unit suffix** once calibration pins the scale (§9.9) — calibration is a
+build step, not an inclusion gate, and the metric name never carries a guessed
+unit. Empty cages (all-zero) report absent, not 0/−inf.
 
-### 8.6 Cable diagnostics — [R] only — `GET /api/v2/ports/cable/status` → `array[16]` (RJ45). Fields/enums unverified — candidate.
-### 8.7 FEC — [R] only — `GET /api/v2/ports/fec` → `array[24]`. Counter fields/semantics unverified — candidate.
-### 8.8 LLDP — [R][S partial] — `GET /api/v2/lldp/neighbors/status`
-`array`. Observed neighbor: `{key:"2", val:{ChassisId, PortId, PortDescription:"eth0", SystemName:"U7-Pro", SystemDescription:"U7-Pro, 8.6.11.18870", SystemCapabilities:12, ManagementAddress:"10.0.2.240"}}`. One neighbor currently advertising. **Cardinality unbounded [C pending]** — see §9.12.
-### 8.9 MAC FDB — [R] — `GET /api/v2/mac/fdb/status` → `array[73]` (learned MAC↔port↔VLAN). 73 is a **sample, not a bound** [C pending] — see §9.13.
-### 8.10 LAG — [R] — `GET /api/v2/lacp/group/status` → `array[8]`; `GET /api/v2/lacp/info` → `{StartIndex, MaxPortChannels, MaxPortsPerPortChannel}`. Member/status field schema unverified — candidate.
+### 8.6 Cable diagnostics — [R], v1 — `GET /api/v2/ports/cable/status` → `array[16]` (RJ45). Field/enum schema confirmed against a captured fixture during the build.
+### 8.7 FEC — [R], v1 — `GET /api/v2/ports/fec` → `array[24]`. Counter field/semantics confirmed during the build.
+### 8.8 LLDP — [R][S partial], committed — `GET /api/v2/lldp/neighbors/status`
+`array`. Observed neighbor: `{key:"2", val:{ChassisId, PortId, PortDescription:"eth0", SystemName:"U7-Pro", SystemDescription:"U7-Pro, 8.6.11.18870", SystemCapabilities:12, ManagementAddress:"10.0.2.240"}}`. One neighbor currently advertising. **Ships in v1** as a bounded observation; §9.12 sets the cap (max = physical port count, `other` overflow).
+### 8.9 MAC FDB — [R], committed — `GET /api/v2/mac/fdb/status` → `array[73]` (learned MAC↔port↔VLAN). The **full table ships in v1** as observations; `73` is a live sample, and §9.13 sets a hard cap (4096 entries, `other` overflow) that comfortably covers the real table on a 16-port aggregation switch.
+### 8.10 LAG — [R], v1 — `GET /api/v2/lacp/group/status` → `array[8]`; `GET /api/v2/lacp/info` → `{StartIndex, MaxPortChannels, MaxPortsPerPortChannel}`. Member/status field schema confirmed during the build.
 ### 8.11 Syslog — [R] — `GET /api/v2/system/syslog` → `array[1697]`. Optional Loki shipping only, with its own redaction/size/retention contract (§9.15). Not core.
 ### 8.12 Not available (verified) — `ports/transceiver` → 501; `poe/port/status` → 400 (non-PoE); `arp/count` → 500.
 ### 8.13 Auth and transport — [R][S], JWT lifetime candidate
@@ -267,60 +281,64 @@ Gauges: `qss_temperature_celsius{sensor="switch|cpu|phy1..8|sys1..3"}`,
 `qss_fan_count`. Alerts on temp approaching `MaxSwitchTemp` and fan at 0 / below
 `MinFanRpm`. PHY-port mapping verified before per-port labeling.
 
-### 9.7 Port statistics — [R][S], ship after [M] — `ports/statistics`
+### 9.7 Port statistics — [R][S], v1 — `ports/statistics`
 Counters `qss_port_receive_bytes_total`, `qss_port_transmit_bytes_total`,
 `qss_port_receive_errors_total`, `qss_port_fcs_errors_total`; bounded labels
-`port`, `kind="rj45|sfp28|lag"`. Parse as unbounded ints. **Publish only after
-counter width/monotonicity/reset semantics are verified** (§8.3); until then,
-ship raw device counters and document rate-derivation as dashboard-side.
-Whole-switch throughput = recording rule summing physical ports 1–16.
+`port`, `kind="rj45|sfp28|lag"`. **Ships in v1.** Parse as unbounded ints; until
+counter width/monotonicity/reset are confirmed (§8.3) emit the raw value as a gauge
+and derive rate dashboard-side, then flip to `_total`. Whole-switch throughput =
+recording rule summing physical ports 1–16.
 
-### 9.8 Port status — candidate — `ports/status`
-`qss_port_link_up{port}` + speed. Requires schema/unit verification; distinguish
-capability vs negotiated speed.
+### 9.8 Port status — [R], v1 — `ports/status`
+`qss_port_link_up{port}` ships immediately; speed ships as a numeric gauge once its
+unit and capability-vs-negotiated meaning are pinned during the build.
 
-### 9.9 DDM optical — [R][S], power/bias candidate — `ports/ddm/status`
-Per SFP (9–16): `qss_sfp_temperature_celsius`, `qss_sfp_voltage_volts` ship at
-[U]. `qss_sfp_tx_bias_amperes` (source mA → **/1000**) and `qss_sfp_tx_power_*` /
-`qss_sfp_rx_power_*` are **withheld until units are confirmed**; metric names
-carry the confirmed unit suffix (`_watts`/`_dbm`), never a guessed one. Empty
-cages (all-zero) are reported absent, not as valid 0/−inf. Alerts on optical
-drift only after calibration.
+### 9.9 DDM optical — [R][S], v1 — `ports/ddm/status`
+Per SFP (9–16): `qss_sfp_temperature_celsius`, `qss_sfp_voltage_volts` ship now.
+`qss_sfp_tx_bias_amperes` (source mA → **/1000**) and `qss_sfp_tx_power_*` /
+`qss_sfp_rx_power_*` ship once calibration pins the unit (a build step, §8.5); the
+metric name carries the confirmed unit suffix (`_watts`/`_dbm`), never a guessed
+one. Empty cages (all-zero) are reported absent, not as valid 0/−inf. Optical-drift
+alerts follow calibration.
 
-### 9.10 Cable diagnostics — candidate — `ports/cable/status`
-Fixture-backed schema required before shipping.
+### 9.10 Cable diagnostics — [R], v1 — `ports/cable/status`
+Ships in v1; field/enum schema confirmed against a captured fixture during the build.
 
-### 9.11 FEC — candidate — `ports/fec`
-Corrected/uncorrected counters only after field/semantics verification.
+### 9.11 FEC — [R], v1 — `ports/fec`
+Corrected/uncorrected counters ship in v1; field/semantics confirmed during the build.
 
-### 9.12 LLDP observations — candidate — `lldp/neighbors/status`
+### 9.12 LLDP observations — [R][S partial], v1 — `lldp/neighbors/status`
 Observation per neighbor (local port, ChassisId, PortId, PortDescription,
-SystemName, SystemDescription, ManagementAddress). **Requires a cardinality/
-retention contract before shipping:** max response size, deterministic
-observation id, snapshot/diff (add/remove) semantics, retention. Only a bounded
-`qss_lldp_neighbor_count` may be a metric.
+SystemName, SystemDescription, ManagementAddress). **Ships in v1** with a concrete
+contract set here: **hard cap = physical port count (16), `other` overflow**;
+deterministic observation id = `(local_port, ChassisId, PortId)`; snapshot/diff
+(add/remove) semantics; retention per §10. `qss_lldp_neighbor_count` is the bounded
+metric; neighbor identity is observation-only, never a label.
 
-### 9.13 MAC FDB observations — candidate — `mac/fdb/status`
-MAC↔port↔VLAN observations under the same contract as §9.12 (max size,
-pagination if any, diff semantics, retention, backpressure). Metrics limited to
-bounded aggregates (e.g. `qss_mac_table_entries`, optionally `by (port)` only if
-port cardinality × churn is proven bounded — **no `by (vlan)` unless explicitly
-bounded**). **FDB means "MAC learned on port/VLAN," not authoritative device
-identity** — a distinct source type from VyOS DHCP/neighbor and GigaHub host
-observations.
+### 9.13 MAC FDB observations — [R], v1 — `mac/fdb/status`
+The **full MAC↔port↔VLAN table ships in v1** as observations with a concrete
+contract: **hard cap = 4096 entries, `other` overflow** (covers the real table on a
+16-port aggregation switch — live sample was 73); deterministic id = `(MAC, VLAN)`;
+snapshot/diff semantics; retention per §10; backpressure collapses to `other`
+rather than unbounding. Metrics stay bounded aggregates: `qss_mac_table_entries`,
+optionally `by (port)` (port cardinality is bounded); **no `by (vlan)` unless the
+VLAN set is explicitly bounded**. **FDB means "MAC learned on port/VLAN," not
+authoritative device identity** — a distinct source type from VyOS DHCP/neighbor
+and GigaHub host observations; correlate there for IP/hostname.
 
-### 9.14 LAG — candidate — `lacp/group/status`
-Per-group member count / up-down after schema verification.
+### 9.14 LAG — [R], v1 — `lacp/group/status`
+Per-group member count / up-down; member/status field schema confirmed during the build.
 
 ### 9.15 Syslog (optional, non-core) — `system/syslog`
 Off by default. If enabled: tail new entries → Loki with an explicit redaction,
 max-line-size, and retention contract; must not affect metric health.
 
 ## 10. Metrics vs. observations
-- **Metrics:** port counters (post-[M]), link/speed, SFP temp/Vcc (SFP power/bias
-  post-[U]), temps, fans, cable/FEC (post-schema), LAG (post-schema), self-metrics.
-- **Observations:** LLDP neighbors, MAC FDB, device identity — under the §9.12/§9.13
-  contract; never required for metric health; distinct source type from DHCP/host.
+- **Metrics:** port counters (gauge → `_total` once `[M]`), link/speed, SFP temp/Vcc
+  (SFP power/bias once `[U]`-calibrated), temps, fans, cable/FEC, LAG, self-metrics.
+  All v1; the tag governs emission form, not inclusion.
+- **Observations:** LLDP neighbors, full MAC FDB, device identity — v1, under the
+  §9.12/§9.13 caps; never required for metric health; distinct source type from DHCP/host.
 - **Logs (optional):** syslog → Loki.
 
 ## 11. Security requirements
@@ -400,11 +418,12 @@ policy. **Implementation language: Rust** — consistent with the sibling `vyos-
 ## 20. Milestones
 - **M0 Foundation:** runtime, config, HTTPS session manager (about→login→bearer→
   exit), snapshot cache, bounded-concurrency fetch, health/readiness.
-- **M1 Core metrics [R][S][U]:** sensors; port statistics (after counter-width
-  verification); port status (after schema); SFP temp/Vcc; whole-switch
-  throughput recording rule.
-- **M2 Calibration + candidates→verified:** DDM power/bias units; cable/FEC/LACP
-  schemas via captured fixtures; LLDP/MAC observation contract.
+- **M1 Core metrics + observations:** sensors; port statistics (gauge, then `_total`
+  after the counter-width check); port status; SFP temp/Vcc; whole-switch throughput
+  recording rule; **full MAC FDB + LLDP observations** with the §9.12–9.13 caps.
+- **M2 Calibration + schema confirmation (build tasks):** DDM power/bias units;
+  cable/FEC/LACP field schemas via captured fixtures; probe ARP/neighbor + a uptime
+  signal and ship if the device serves them.
 - **M3 Hardening/release:** `check`, dashboards, alerts, multi-day soak, schema-
   drift handling, optional syslog→Loki.
 
@@ -414,15 +433,16 @@ policy. **Implementation language: Rust** — consistent with the sibling `vyos-
 | Data source | QSS v2 REST API over **HTTPS** (SNMP inadequate: 32-bit counters, no sensors/HC on this firmware) |
 | Transport | Remote HTTPS from monitoring-stack, one reused JWT, bounded concurrency |
 | Credential | Least-privilege account preferred; runtime via systemd credential, not direct SOPS |
-| Throughput | Wide `ports/statistics` counters (width to verify); whole-switch = sum ports 1–16 |
+| Throughput | Wide `ports/statistics` counters ship v1 (gauge → `_total` after width/reset check); whole-switch = sum ports 1–16 |
 | Identity/topology | Bounded observations, not labels; distinct source type from DHCP |
 | PoE | Out of scope (400s) |
-| Evidence bar | No candidate source ships without a captured fixture ≥ [R][S][U] |
+| Evidence bar | §1a tags gate *emission form* (gauge vs `_total`, confirmed unit suffix, cap) — not whether a probe-reachable capability ships. Fixtures are captured during the build. |
 | Language | **Rust** (twins with `vyos-exporter`) |
 
 ## 22. Open questions
-1. ~212 v2 endpoints; only §8 probed. VLAN membership, ARP/IPv6 neighbor, loop-
-   protect, RMON, per-port resource/breakout are unprobed candidates.
+1. ~212 v2 endpoints; §8 probed. **ARP/IPv6 neighbor** and a **uptime/boot signal**
+   are probe-to-ship build tasks (§7.2). Loop-protect, RMON, per-port resource/
+   breakout, and standalone VLAN-membership remain deferred (expand on demand).
 2. DDM `TxPower`/`RxPower` units (mW? → dBm) and `TxBias` scaling — confirm before publishing.
 3. Port-statistics counter width, wrap, and reset/reboot behavior — verify via repeated + post-reboot samples.
 4. JWT lifetime, expiry-error shape, base64 variant/padding.
@@ -436,8 +456,8 @@ policy. **Implementation language: Rust** — consistent with the sibling `vyos-
 ## 23. Definition of done
 Ready for first stable release when it runs as a trusted Aether component:
 reproducibly deployed on `monitoring-stack` over HTTPS with a least-privilege
-credential, quiet when healthy, loud when stale/failing, publishing only
-fixture-backed verified metrics (per-port traffic with verified counter
-semantics, calibrated SFP optical, thermals) plus a bounded topology/identity
-observation product — a switch-level view no host-side sensor can provide, with
-every capability traceable to a captured probe fixture.
+credential, quiet when healthy, loud when stale/failing, publishing the **full
+probe-reachable switch surface** — per-port traffic (counter semantics confirmed),
+calibrated SFP optical, thermals, cable/FEC, LAG — plus the **full MAC table and
+LLDP** as bounded observations: a switch-level view no host-side sensor can
+provide, with each value emitted in the form its §1a verification supports.
