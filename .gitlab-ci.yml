@@ -1,0 +1,157 @@
+# CI for qss-exporter. All Rust jobs run inside the pinned nix devShell so the
+# toolchain matches local pre-push exactly. Requires a runner with nix + flakes.
+stages:
+  - lint
+  - test
+  - integration
+  - package
+  - release
+
+variables:
+  CARGO_TERM_COLOR: "always"
+
+.nix:
+  image: nixos/nix:latest
+  before_script:
+    - nix --version
+    - export NIX_CONFIG="experimental-features = nix-command flakes"
+
+fmt-check:
+  extends: .nix
+  stage: lint
+  script:
+    - nix develop -c cargo fmt --check
+
+clippy:
+  extends: .nix
+  stage: lint
+  script:
+    - nix develop -c cargo clippy --all-targets --all-features -- -D warnings
+
+unit-tests:
+  extends: .nix
+  stage: test
+  script:
+    - nix develop -c cargo test --all-features --lib
+
+integration-tests:
+  extends: .nix
+  stage: test
+  script:
+    - >
+      nix develop -c cargo test --all-features
+      --test e2e_emergency
+      --test e2e_isolation
+      --test e2e_metrics
+      --test e2e_observations
+      --test e2e_restart_no_phantom_events
+      --test e2e_session
+      --test e2e_shutdown
+
+dependency-policy:
+  extends: .nix
+  stage: test
+  script:
+    - nix develop -c cargo deny check
+
+nix-package:
+  extends: .nix
+  stage: package
+  script:
+    - nix build .#packages.x86_64-linux.default
+    - ./result/bin/qss-exporter --version
+    - mkdir -p dist
+    - cp -L result/bin/qss-exporter dist/
+  artifacts:
+    name: "qss-exporter-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - dist/
+    expire_in: 30 days
+
+# The Nix package remains the reproducible package check. Deployment consumes
+# the explicitly built, static release binary below.
+build:static-release:
+  stage: package
+  image: messense/rust-musl-cross:x86_64-musl
+  variables:
+    CARGO_TERM_COLOR: "always"
+    RUSTFLAGS: "-D warnings"
+  script:
+    - rustup target add x86_64-unknown-linux-musl
+    - cargo build --release --locked --target x86_64-unknown-linux-musl --bin qss-exporter
+    - mkdir -p dist
+    - cp target/x86_64-unknown-linux-musl/release/qss-exporter dist/qss-exporter-linux-amd64
+    - |
+      binary="dist/qss-exporter-linux-amd64"
+      strip "$binary"
+      file "$binary"
+      ldd "$binary" > /tmp/ldd.out 2>&1 || true
+      cat /tmp/ldd.out
+      if ! file "$binary" | grep -qE 'static|static-pie'; then
+        echo "ERROR: $binary is not statically linked" >&2
+        exit 1
+      fi
+    - (cd dist && sha256sum qss-exporter-linux-amd64 > SHA256SUMS)
+  artifacts:
+    name: "qss-exporter-static-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - dist/qss-exporter-linux-amd64
+      - dist/SHA256SUMS
+    expire_in: 30 days
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+upload:gitlab:latest:
+  stage: release
+  image: curlimages/curl:latest
+  needs:
+    - job: build:static-release
+      artifacts: true
+  script:
+    - |
+      package_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/qss-exporter/latest"
+      for artifact in qss-exporter-linux-amd64 SHA256SUMS; do
+        curl --fail-with-body --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "dist/${artifact}" "${package_url}/${artifact}"
+      done
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+upload:gitlab:release:
+  stage: release
+  image: curlimages/curl:latest
+  needs:
+    - job: build:static-release
+      artifacts: true
+  script:
+    - |
+      package_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/qss-exporter/${CI_COMMIT_TAG}"
+      for artifact in qss-exporter-linux-amd64 SHA256SUMS; do
+        curl --fail-with-body --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "dist/${artifact}" "${package_url}/${artifact}"
+      done
+  rules:
+    - if: $CI_COMMIT_TAG
+
+release:gitlab:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  needs:
+    - job: upload:gitlab:release
+  script:
+    - echo "Creating GitLab release for ${CI_COMMIT_TAG}"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "Release $CI_COMMIT_TAG"
+    description: "Static x86_64 Linux release for QNAP QSS switch monitoring."
+    assets:
+      links:
+        - name: "qss-exporter-linux-amd64"
+          url: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/qss-exporter/${CI_COMMIT_TAG}/qss-exporter-linux-amd64"
+          link_type: package
+        - name: "SHA256SUMS"
+          url: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/qss-exporter/${CI_COMMIT_TAG}/SHA256SUMS"
+          link_type: package
+  rules:
+    - if: $CI_COMMIT_TAG
