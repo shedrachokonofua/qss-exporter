@@ -1,27 +1,22 @@
-//! Observation delivery handle primitives.
+//! Observation snapshot submission and delivery interface.
 
+use super::delivery_files::WriteRequest;
 use crate::domain::observation::ObservationRecord;
 use crate::domain::snapshot::SnapshotMeta;
 use chrono::{DateTime, Utc};
-use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
-#[derive(Debug, thiserror::Error)]
+/// Errors that can occur while submitting an observation snapshot.
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum WriteError {
-    #[error("observation delivery channel closed")]
-    Closed,
-    #[error("observation delivery failed: {0}")]
+    #[error("pipeline write failed: {0}")]
     Failed(String),
+    #[error("observation write timed out after {0:?}")]
+    Timeout(Duration),
 }
 
-pub struct WriteRequest {
-    pub meta: SnapshotMeta,
-    pub records: Vec<ObservationRecord>,
-    pub completed_at: DateTime<Utc>,
-    pub reply: oneshot::Sender<Result<(), WriteError>>,
-}
-
+/// Handle to submit snapshots to the single-writer delivery actor.
 #[derive(Clone)]
 pub struct DeliveryHandle {
     tx: mpsc::Sender<WriteRequest>,
@@ -42,37 +37,29 @@ impl DeliveryHandle {
         records: Vec<ObservationRecord>,
         completed_at: DateTime<Utc>,
     ) -> Result<(), WriteError> {
-        let (reply, result) = oneshot::channel();
-        self.tx
-            .send(WriteRequest {
+        let send_fut = async {
+            let permit = self.tx.reserve().await.map_err(|error| {
+                WriteError::Failed(format!(
+                    "failed to reserve delivery actor capacity: {error}"
+                ))
+            })?;
+            meta.submitted
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            let (reply_tx, reply_rx) = oneshot::channel();
+            permit.send(WriteRequest {
                 meta,
                 records,
                 completed_at,
-                reply,
-            })
-            .await
-            .map_err(|_| WriteError::Closed)?;
-        let _ = self.max_open_duration;
-        result.await.map_err(|_| WriteError::Closed)?
-    }
-}
+                reply: reply_tx,
+            });
+            reply_rx.await.map_err(|error| {
+                WriteError::Failed(format!("delivery actor channel dropped: {error}"))
+            })?
+        };
 
-#[allow(clippy::too_many_arguments)]
-pub async fn run_delivery_actor(
-    mut rx: mpsc::Receiver<WriteRequest>,
-    _directory: PathBuf,
-    _staging_suffix: String,
-    _sealed_suffix: String,
-    _metrics: crate::outputs::prometheus::SelfMetrics,
-    _emergency_max_bytes: u64,
-    _emergency_max_age: Duration,
-    _max_records_per_file: usize,
-) {
-    while let Some(request) = rx.recv().await {
-        request
-            .meta
-            .submitted
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let _ = request.reply.send(Ok(()));
+        match tokio::time::timeout(self.max_open_duration, send_fut).await {
+            Ok(result) => result,
+            Err(_) => Err(WriteError::Timeout(self.max_open_duration)),
+        }
     }
 }

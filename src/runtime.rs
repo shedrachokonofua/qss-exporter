@@ -586,7 +586,7 @@ async fn emit_blind_spot_event(
     };
     let now = ctx.now();
     let snapshot_id = ulid::Ulid::from_datetime(now.into());
-    let mut attributes = std::collections::BTreeMap::new();
+    let mut attributes = serde_json::Map::new();
     attributes.insert("collector".to_string(), serde_json::json!(collector));
     attributes.insert("error_class".to_string(), serde_json::json!(error_class));
     attributes.insert("failures".to_string(), serde_json::json!(failures));
@@ -595,10 +595,20 @@ async fn emit_blind_spot_event(
         schema_version: 1,
         observation_id: format!("{snapshot_id}-{collector}-{event}"),
         snapshot_id: snapshot_id.to_string(),
-        source_instance: ctx.instance.to_string(),
-        source_type: "qss_exporter".to_string(),
-        kind: "event".to_string(),
-        event: Some(event.to_string()),
+        source_instance: ctx.instance.clone(),
+        source_type: "qss_exporter",
+        kind: "event",
+        event: Some(event),
+        ip_address: None,
+        mac_address: None,
+        hostname: None,
+        interface: None,
+        network_segment: None,
+        pool: None,
+        state: None,
+        valid_from: now,
+        valid_until: None,
+        confidence: "strong".to_string(),
         attributes,
     };
     let meta = SnapshotMeta {

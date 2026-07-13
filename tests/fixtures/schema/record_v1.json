@@ -1,0 +1,24 @@
+{
+  "timestamp": "2025-07-12T00:01:23.456Z",
+  "schema_version": 1,
+  "observation_id": "0123456789abcdef0123456789abcdef",
+  "snapshot_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+  "source_instance": "switch-1",
+  "source_type": "qss_switch",
+  "kind": "device",
+  "event": "device_identity_changed",
+  "ip_address": "192.168.1.100",
+  "mac_address": "aa:bb:cc:dd:ee:01",
+  "hostname": "switch-1",
+  "interface": "port1",
+  "network_segment": "LAN",
+  "pool": "LAN",
+  "state": "active",
+  "valid_from": "2025-07-12T00:01:23.456Z",
+  "valid_until": "2025-07-12T12:01:23.456Z",
+  "confidence": "authoritative",
+  "attributes": {
+    "lease_seconds": 43200,
+    "origin": "dynamic"
+  }
+}
