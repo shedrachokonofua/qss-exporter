@@ -40,17 +40,30 @@
       mkToolchain =
         system:
         let
+          pkgs = import nixpkgs { inherit system; };
           raw = fenix.packages.${system}.fromToolchainName {
             name = "1.97.0";
             sha256 = "sha256-OATSZm98Es5kIFuqaba+UvkQtFsVgJEBMmS+t6od5/U=";
           };
           rustc = safeComponent raw.rustc-unwrapped;
           rustStd = safeComponent raw.rust-std;
-          rustfmt = (safeComponent raw.rustfmt-preview).overrideAttrs (_: {
+          # rustfmt-preview's install.sh copies unpatchified ELF binaries whose
+          # interpreter is /lib64/ld-linux-x86-64.so.2.  That works on an FHS
+          # host but fails in the nix sandbox and CI's nixos/nix image (no
+          # /lib64).  Patch rustfmt and cargo-fmt to the nix dynamic linker.
+          rustfmt = (safeComponent raw.rustfmt-preview).overrideAttrs (old: {
+            nativeBuildInputs =
+              (old.nativeBuildInputs or [ ])
+              ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.patchelf;
             installPhase = ''
               patchShebangs install.sh
               CFG_DISABLE_LDCONFIG=1 ./install.sh --prefix=$out
               rm $out/lib/rustlib/{components,install.log,manifest-*,rust-installer-version,uninstall.sh} || true
+            '';
+            postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+              for bin in $out/bin/rustfmt $out/bin/cargo-fmt; do
+                patchelf --set-interpreter "${pkgs.stdenv.cc.bintools.dynamicLinker}" "$bin"
+              done
             '';
           });
         in
