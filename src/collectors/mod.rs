@@ -74,6 +74,15 @@ pub fn build_collectors(
     register!(config.collectors.lacp, lacp, LacpCollector);
     register!(config.collectors.lldp, lldp, LldpCollector);
     register!(config.collectors.mac_fdb, mac_fdb, MacFdbCollector);
+    if config.collectors.syslog.enabled {
+        let (collector, renderer) = syslog::SyslogCollector::new(
+            &config.collectors.syslog,
+            config.observations.staging_suffix.clone(),
+            config.observations.sealed_suffix.clone(),
+        );
+        registry.register_collector(Box::new(renderer));
+        collectors.push(Arc::new(collector));
+    }
     collectors
 }
 

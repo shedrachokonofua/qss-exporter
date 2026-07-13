@@ -31,3 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   collectors with bounded observations.
 - Phase 6: device-contacting `check` command and its result contract.
 - Phase 7: binary wiring and fixture-driven end-to-end integration tests.
+- Phase 8: metric, observation, calibration, fixture-capture, and OTel
+  contracts, README guidance, and the commented example configuration.
+- Phase 9: optional, default-off syslog collector with a rotation-aware cursor,
+  bounded severity mapping, its own sealed NDJSON stream, and three counters.
+- Phase 10: reproducible Nix flake (fenix-pinned Rust 1.97.0) and GitLab CI
+  covering format, clippy, unit and e2e tests, dependency policy, and release.

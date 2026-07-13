@@ -40,7 +40,8 @@ or key cannot be mapped safely.
   cable diagnostics.
 * `collector`: the fixed collector names `device_info`, `sensor`,
   `port_stats`, `port_status`, `ddm`, `cable`, `fec`, `lacp`, `lldp`, and
-  `mac_fdb` (plus `telemetry` for exporter-generated blind-spot records).
+  `mac_fdb` (plus `syslog` when the optional syslog collector is enabled, and
+  `telemetry` for exporter-generated blind-spot records).
 * `result`: `ok`, `timeout`, `connect`, `auth`, `http_status`, `api_error`,
   `parse`, `version_unsupported`, `too_large`, `io`, or `internal` for API,
   collector, and session outcomes. Rotation has the writer-specific values
@@ -125,6 +126,21 @@ Prometheus encoder; the registry names omit that suffix internally.
 | `qss_exporter_inflight_requests` | gauge | none | Requests currently holding a client permit. |
 | `qss_exporter_observations_capped_total` | counter | `collector` | Records dropped when LLDP/FDB caps are enforced. |
 | `qss_exporter_collector_data_age_seconds` | gauge | `collector` | Age of the latest successful parsed snapshot. **Once a snapshot exists this series never disappears, even when stale**; it is the visibility signal that explains absent domain data. It is absent only before the first success. |
+
+## Syslog metrics (optional)
+
+The syslog collector is disabled by default (`[collectors.syslog].enabled =
+false`). When enabled it is `MetricsOnly` for the scrape endpoint and writes
+its own NDJSON stream to a separate directory (a log/Loki stream, never the
+observation/ClickHouse stream). It also adds `syslog` to the `collector` label
+set of the standard per-collector self-metrics above. Counter families are
+shown with the `_total` suffix emitted by the Prometheus encoder.
+
+| Metric | Type | Labels | Source / semantics |
+|---|---|---|---|
+| `qss_syslog_entries_read_total` | counter | none | Total syslog entries read from `system_syslog` across cycles. |
+| `qss_syslog_entries_emitted_total` | counter | none | Total entries written to the syslog NDJSON output (the new tail per cycle). |
+| `qss_syslog_rotations_detected_total` | counter | none | Times the switch log was detected as rotated/truncated, causing a tail re-emit. |
 
 ## Recording rules and scrape interval
 

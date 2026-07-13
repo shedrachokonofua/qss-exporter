@@ -1,0 +1,5 @@
+[
+  { "key": "1", "val": { "Time": "2026-01-01T00:00:00Z", "Level": "info", "Message": "System boot complete" } },
+  { "key": "2", "val": { "Time": "2026-01-01T00:00:05Z", "Level": "warning", "Message": "Port 9 link down" } },
+  { "key": "3", "val": { "Time": "2026-01-01T00:00:10Z", "Level": "err", "Message": "SFP read failure on port 12" } }
+]
