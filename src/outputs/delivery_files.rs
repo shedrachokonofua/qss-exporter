@@ -444,8 +444,12 @@ async fn enforce_emergency_bounds(
         if !path.is_file() || !name.ends_with(sealed_suffix) {
             continue;
         }
-        let metadata = entry.metadata().await.ok()?;
-        let modified = metadata.modified().ok()?;
+        let Ok(metadata) = entry.metadata().await else {
+            continue;
+        };
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
         files.push(FileMeta {
             path,
             bytes: metadata.len(),
