@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Enable once: git config core.hooksPath .githooks
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec "$ROOT/scripts/pre-push.sh" "$@"
