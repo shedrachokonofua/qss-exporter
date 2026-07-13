@@ -1,8 +1,8 @@
 //! Forward-error-correction collector.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, ObservationPolicy, as_u64_lenient,
-    fetch_json, field,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientU64, ObservationPolicy,
+    as_u64_lenient, fetch_json, field,
 };
 use crate::api::endpoints::PORTS_FEC;
 use crate::domain::ports::{parse_port_key, port_kind};
@@ -24,6 +24,30 @@ pub struct FecValue {
 }
 #[derive(Debug, Clone, Default)]
 pub struct FecData(pub BTreeMap<u8, FecValue>);
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct FecWireValue {
+    #[serde(
+        default,
+        rename = "Corrected",
+        alias = "CorrectedErrors",
+        alias = "FecCorrected",
+        alias = "corrected"
+    )]
+    pub corrected: Option<LenientU64>,
+    #[serde(
+        default,
+        rename = "Uncorrected",
+        alias = "UncorrectedErrors",
+        alias = "FecUncorrected",
+        alias = "uncorrected"
+    )]
+    pub uncorrected: Option<LenientU64>,
+}
+
+pub(crate) fn parse_fec(bytes: &[u8]) -> Result<Vec<Keyed<FecWireValue>>, String> {
+    super::parse_endpoint(bytes)
+}
 #[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
 struct PortLabel {
     port: String,
@@ -40,7 +64,7 @@ impl PromCollector for FecRenderer {
             return Ok(());
         };
         let cf = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
-        let uf = cf.clone();
+        let uf = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
         for (p, v) in &snap.1.0 {
             let Some(k) = port_kind(*p) else { continue };
             let l = PortLabel {
@@ -272,6 +296,54 @@ mod tests {
         assert_eq!(
             snapshot.1.0.get(&2).and_then(|value| value.uncorrected),
             Some(4)
+        );
+    }
+    #[test]
+    fn renderer_emits_distinct_per_port_values() {
+        use prometheus_client::encoding::text::encode;
+
+        let cache = Arc::new(CachedSnapshot::new());
+        let mut data = BTreeMap::new();
+        data.insert(
+            1,
+            FecValue {
+                corrected: Some(11),
+                uncorrected: Some(1),
+            },
+        );
+        data.insert(
+            2,
+            FecValue {
+                corrected: Some(22),
+                uncorrected: Some(2),
+            },
+        );
+        cache.store(FecData(data));
+
+        let renderer = FecRenderer {
+            cache,
+            max_age: Duration::from_secs(60),
+        };
+        let mut registry = Registry::default();
+        registry.register_collector(Box::new(renderer));
+        let mut output = String::new();
+        assert!(encode(&mut output, &registry).is_ok());
+
+        assert!(
+            output.contains(r#"qss_port_fec_corrected{port="1",kind="rj45"} 11"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_fec_corrected{port="2",kind="rj45"} 22"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_fec_uncorrected{port="1",kind="rj45"} 1"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_fec_uncorrected{port="2",kind="rj45"} 2"#),
+            "{output}"
         );
     }
 }

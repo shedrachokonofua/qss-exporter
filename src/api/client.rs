@@ -222,6 +222,16 @@ impl ProductionClient {
         let limit = 512usize.min(bytes.len());
         String::from_utf8_lossy(&bytes[..limit]).replace('\n', "\\n")
     }
+
+    /// Perform one explicit login for the preflight check command.
+    pub async fn login(&self) -> Result<(), ApiError> {
+        self.session.login(&self.client).await
+    }
+
+    /// Notify the switch that the session is ending and return any failure.
+    pub async fn exit_for_check(&self) -> Result<(), ApiError> {
+        self.session.exit_checked(&self.client).await
+    }
 }
 
 #[async_trait::async_trait]

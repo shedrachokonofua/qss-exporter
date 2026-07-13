@@ -31,6 +31,10 @@ pub struct Ddm {
     #[serde(rename = "RxPower")]
     pub rx_power: f64,
 }
+
+pub(crate) fn parse_ddm(bytes: &[u8]) -> Result<Vec<Keyed<Ddm>>, String> {
+    super::parse_endpoint(bytes)
+}
 #[derive(Debug, Clone, Default)]
 pub struct DdmData(pub BTreeMap<u8, Ddm>);
 #[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
@@ -48,10 +52,10 @@ impl PromCollector for DdmRenderer {
             return Ok(());
         };
         let a = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
-        let b = a.clone();
-        let c = a.clone();
-        let d = a.clone();
-        let e = a.clone();
+        let b = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let c = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let d = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let e = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
         for (p, v) in &snap.1.0 {
             let l = PortLabel {
                 port: p.to_string(),
@@ -216,5 +220,84 @@ mod tests {
         assert!(data.contains_key(&9));
         assert!(data.contains_key(&11));
         assert!(!data.contains_key(&10));
+    }
+    #[test]
+    fn renderer_emits_distinct_per_port_values() {
+        use prometheus_client::encoding::text::encode;
+        use prometheus_client::registry::Registry;
+
+        let cache = Arc::new(CachedSnapshot::new());
+        let mut data = BTreeMap::new();
+        data.insert(
+            9,
+            Ddm {
+                temperature: 25.5,
+                vcc: 3.1,
+                tx_bias: 1.2,
+                tx_power: 2.3,
+                rx_power: 3.4,
+            },
+        );
+        data.insert(
+            10,
+            Ddm {
+                temperature: 35.5,
+                vcc: 3.3,
+                tx_bias: 4.2,
+                tx_power: 5.3,
+                rx_power: 6.4,
+            },
+        );
+        cache.store(DdmData(data));
+
+        let renderer = DdmRenderer {
+            cache,
+            max_age: Duration::from_secs(60),
+        };
+        let mut registry = Registry::default();
+        registry.register_collector(Box::new(renderer));
+        let mut output = String::new();
+        assert!(encode(&mut output, &registry).is_ok());
+
+        assert!(
+            output.contains(r#"qss_sfp_temperature_celsius{port="9"} 25.5"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_temperature_celsius{port="10"} 35.5"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_voltage_volts{port="9"} 3.1"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_voltage_volts{port="10"} 3.3"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_tx_bias_raw{port="9"} 1.2"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_tx_bias_raw{port="10"} 4.2"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_tx_power_raw{port="9"} 2.3"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_tx_power_raw{port="10"} 5.3"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_rx_power_raw{port="9"} 3.4"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_sfp_rx_power_raw{port="10"} 6.4"#),
+            "{output}"
+        );
     }
 }

@@ -31,6 +31,10 @@ pub struct PortStats {
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
+
+pub(crate) fn parse_port_stats(bytes: &[u8]) -> Result<Vec<Keyed<PortStats>>, String> {
+    super::parse_endpoint(bytes)
+}
 #[derive(Debug, Clone, Default)]
 pub struct PortStatsData(pub BTreeMap<u8, PortStats>);
 #[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
@@ -49,9 +53,9 @@ impl PromCollector for PortStatsRenderer {
             return Ok(());
         };
         let rx = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
-        let tx = rx.clone();
-        let re = rx.clone();
-        let fe = rx.clone();
+        let tx = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let re = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let fe = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
         for (port, s) in &snap.1.0 {
             let Some(kind) = port_kind(*port) else {
                 continue;
@@ -210,5 +214,76 @@ mod tests {
         assert_eq!(data.get(&1).and_then(|s| s.rx_octets), Some(12));
         assert_eq!(data.get(&3).and_then(|s| s.tx_octets), Some(8));
         assert!(!data.contains_key(&2));
+    }
+    #[test]
+    fn renderer_emits_distinct_per_port_values() {
+        use prometheus_client::encoding::text::encode;
+        use prometheus_client::registry::Registry;
+
+        let cache = Arc::new(CachedSnapshot::new());
+        let mut data = BTreeMap::new();
+        data.insert(
+            1,
+            PortStats {
+                rx_octets: Some(111),
+                tx_octets: Some(211),
+                rx_errors: Some(11),
+                fcs_errors: Some(1),
+                ..PortStats::default()
+            },
+        );
+        data.insert(
+            2,
+            PortStats {
+                rx_octets: Some(222),
+                tx_octets: Some(322),
+                rx_errors: Some(22),
+                fcs_errors: Some(2),
+                ..PortStats::default()
+            },
+        );
+        cache.store(PortStatsData(data));
+
+        let renderer = PortStatsRenderer {
+            cache,
+            max_age: Duration::from_secs(60),
+        };
+        let mut registry = Registry::default();
+        registry.register_collector(Box::new(renderer));
+        let mut output = String::new();
+        assert!(encode(&mut output, &registry).is_ok());
+
+        assert!(
+            output.contains(r#"qss_port_receive_bytes{port="1",kind="rj45"} 111"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_receive_bytes{port="2",kind="rj45"} 222"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_transmit_bytes{port="1",kind="rj45"} 211"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_transmit_bytes{port="2",kind="rj45"} 322"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_receive_errors{port="1",kind="rj45"} 11"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_receive_errors{port="2",kind="rj45"} 22"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_fcs_errors{port="1",kind="rj45"} 1"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_port_fcs_errors{port="2",kind="rj45"} 2"#),
+            "{output}"
+        );
     }
 }

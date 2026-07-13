@@ -1,8 +1,8 @@
 //! MAC forwarding database collector and observations.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, ObservationPolicy, as_str,
-    as_u64_lenient, enforce_cap, fetch_json, field,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientString, LenientU64,
+    ObservationPolicy, as_str, as_u64_lenient, enforce_cap, fetch_json, field,
 };
 use crate::api::endpoints::MAC_FDB;
 use crate::domain::identity::derive_observation_id;
@@ -29,6 +29,41 @@ pub struct FdbEntry {
     pub port: Option<u8>,
     pub vlan: Option<u64>,
     pub entry_type: Option<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct FdbWireValue {
+    #[serde(
+        default,
+        rename = "MacAddr",
+        alias = "Mac",
+        alias = "MacAddress",
+        alias = "mac"
+    )]
+    pub mac: Option<LenientString>,
+    #[serde(
+        default,
+        rename = "Port",
+        alias = "PortId",
+        alias = "Interface",
+        alias = "port"
+    )]
+    pub port: Option<LenientString>,
+    #[serde(
+        default,
+        rename = "Vlan",
+        alias = "VlanId",
+        alias = "VLAN",
+        alias = "vlan"
+    )]
+    pub vlan: Option<LenientU64>,
+    #[serde(default, rename = "Type", alias = "EntryType")]
+    pub entry_type: Option<LenientString>,
+}
+
+pub(crate) fn parse_fdb(bytes: &[u8]) -> Result<Vec<Keyed<FdbWireValue>>, String> {
+    super::parse_endpoint(bytes)
 }
 impl FdbEntry {
     fn identity(&self) -> String {

@@ -1,8 +1,8 @@
 //! Copper cable diagnostics collector.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, ObservationPolicy, as_str,
-    as_u64_lenient, fetch_json, field,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientString, LenientU64,
+    ObservationPolicy, as_str, as_u64_lenient, fetch_json, field,
 };
 use crate::api::endpoints::PORTS_CABLE;
 use crate::domain::ports::parse_port_key;
@@ -25,6 +25,25 @@ pub struct CableValue {
 }
 #[derive(Debug, Clone, Default)]
 pub struct CableData(pub BTreeMap<u8, CableValue>);
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct CableWireValue {
+    #[serde(
+        default,
+        rename = "Status",
+        alias = "Result",
+        alias = "State",
+        alias = "TestResult"
+    )]
+    pub state: Option<LenientString>,
+    #[serde(default, rename = "Length", alias = "CableLength", alias = "CableLen")]
+    pub length: Option<LenientU64>,
+}
+
+pub(crate) fn parse_cable(bytes: &[u8]) -> Result<Vec<Keyed<CableWireValue>>, String> {
+    super::parse_endpoint(bytes)
+}
 #[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
 struct StateLabel {
     port: String,

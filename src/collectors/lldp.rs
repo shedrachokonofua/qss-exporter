@@ -33,6 +33,31 @@ pub struct Neighbor {
     pub system_capabilities: Option<i64>,
     pub management_address: Option<String>,
 }
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct LldpWireNeighbor {
+    #[serde(rename = "ChassisId")]
+    pub chassis_id: String,
+    #[serde(rename = "PortId")]
+    pub port_id: String,
+    #[serde(rename = "PortDescription")]
+    pub port_description: Option<String>,
+    #[serde(rename = "SystemName")]
+    pub system_name: Option<String>,
+    #[serde(rename = "SystemDescription")]
+    pub system_description: Option<String>,
+    #[serde(rename = "SystemCapabilities")]
+    pub system_capabilities: Option<i64>,
+    #[serde(rename = "ManagementAddress")]
+    pub management_address: Option<String>,
+}
+
+pub(crate) fn parse_lldp_neighbors(
+    bytes: &[u8],
+) -> Result<Vec<super::Keyed<LldpWireNeighbor>>, String> {
+    super::parse_endpoint(bytes)
+}
 impl Neighbor {
     fn identity(&self) -> String {
         format!("{}|{}|{}", self.local_port, self.chassis_id, self.port_id)

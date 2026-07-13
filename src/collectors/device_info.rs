@@ -45,6 +45,18 @@ pub struct Info {
     pub hostname: Option<String>,
     pub mac: Option<String>,
 }
+
+pub(crate) fn parse_about(bytes: &[u8]) -> Result<About, String> {
+    super::parse_endpoint(bytes)
+}
+
+pub(crate) fn parse_board(bytes: &[u8]) -> Result<Board, String> {
+    super::parse_endpoint(bytes)
+}
+
+pub(crate) fn parse_info(bytes: &[u8]) -> Result<Info, String> {
+    super::parse_endpoint(bytes)
+}
 #[derive(Debug, Clone, Default)]
 pub struct DeviceData {
     pub hostname: String,

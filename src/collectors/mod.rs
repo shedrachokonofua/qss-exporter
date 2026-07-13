@@ -101,23 +101,42 @@ pub async fn fetch_json<T: DeserializeOwned>(
 /// `{"error_code":500,"result":null}` reports the API error rather than a
 /// misleading type/parse error.
 fn parse_json<T: DeserializeOwned>(bytes: &[u8], endpoint: &str) -> Result<T, CollectorError> {
-    #[derive(Debug, Deserialize)]
-    struct ErrorCode {
-        error_code: i64,
-    }
-
-    if let Ok(code) = serde_json::from_slice::<ErrorCode>(bytes) {
-        if code.error_code != 200 {
-            return Err(CollectorError::Api {
-                code: code.error_code,
+    let value: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|error| CollectorError::Parse(format!("{endpoint}: {error}")))?;
+    if let Some(raw) = value.get("error_code") {
+        let code = raw.as_i64().ok_or_else(|| {
+            CollectorError::Parse(format!("{endpoint}: error_code is not an integer"))
+        })?;
+        if code != 200 {
+            return Err(CollectorError::Api { code });
+        }
+        return serde_json::from_value::<Envelope<T>>(value)
+            .map(|e| e.result)
+            .map_err(|error| {
+                CollectorError::Parse(format!("{endpoint}: envelope result: {error}"))
             });
-        }
-        if let Ok(envelope) = serde_json::from_slice::<Envelope<T>>(bytes) {
-            return Ok(envelope.result);
-        }
     }
-    serde_json::from_slice(bytes)
+    serde_json::from_value(value)
         .map_err(|error| CollectorError::Parse(format!("{endpoint}: {error}")))
+}
+/// Parse a collector response without performing a request.  Both the bare
+/// fixture form and the QSS envelope are accepted so the check command uses
+/// the exact same typed response as normal collection.
+pub(crate) fn parse_endpoint<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+    // Parse as Value first to inspect the error_code key without fall-through.
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("json parse: {e}"))?;
+    if let Some(raw) = value.get("error_code") {
+        let code = raw.as_i64().ok_or("error_code is not an integer")?;
+        if code != 200 {
+            return Err(format!("API envelope error: {code}"));
+        }
+        return serde_json::from_value::<Envelope<T>>(value)
+            .map(|e| e.result)
+            .map_err(|e| format!("envelope result parse: {e}"));
+    }
+    // No error_code key: try bare payload.
+    serde_json::from_value(value).map_err(|e| format!("bare response: {e}"))
 }
 
 /// Retry exactly once for transient transport failures.
@@ -129,6 +148,7 @@ where
     let first = operation().await;
     let retry = match &first {
         Err(error) => matches!(error.class(), ErrorClass::Timeout | ErrorClass::Connect),
+
         Ok(_) => false,
     };
     if !retry {
@@ -137,6 +157,156 @@ where
     let jitter = fastrand::u64(0..=100);
     tokio::time::sleep(Duration::from_millis(500 + jitter)).await;
     operation().await
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LenientU64(pub u64);
+
+impl<'de> serde::Deserialize<'de> for LenientU64 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = LenientU64;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an unsigned integer or numeric string")
+            }
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientU64(value))
+            }
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                u64::try_from(value)
+                    .map(LenientU64)
+                    .map_err(|_| E::custom("negative integer"))
+            }
+            fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                if value.is_finite() && value >= 0.0 {
+                    Ok(LenientU64(value as u64))
+                } else {
+                    Err(E::custom("invalid numeric value"))
+                }
+            }
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                value
+                    .trim()
+                    .parse::<u64>()
+                    .or_else(|_| value.trim().parse::<f64>().map(|v| v as u64))
+                    .map(LenientU64)
+                    .map_err(|_| E::custom("invalid numeric string"))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct LenientString(pub String);
+
+impl<'de> serde::Deserialize<'de> for LenientString {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = LenientString;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a string or scalar value")
+            }
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientString(value.to_string()))
+            }
+            fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientString(value))
+            }
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientString(value.to_string()))
+            }
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientString(value.to_string()))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LenientBool(pub bool);
+
+impl<'de> serde::Deserialize<'de> for LenientBool {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = LenientBool;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a boolean, integer, or link-state string")
+            }
+            fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientBool(value))
+            }
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientBool(value != 0))
+            }
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(LenientBool(value != 0))
+            }
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                match value.trim().to_ascii_lowercase().as_str() {
+                    "up" | "connected" | "enabled" | "on" | "true" | "yes" | "1" => {
+                        Ok(LenientBool(true))
+                    }
+                    "down" | "disconnected" | "disabled" | "off" | "false" | "no" | "0" => {
+                        Ok(LenientBool(false))
+                    }
+                    _ => Err(E::custom("invalid boolean string")),
+                }
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
 }
 
 /// Common QSS array-element shape.
@@ -353,6 +523,7 @@ pub trait Collector: Send + Sync + 'static {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -397,5 +568,75 @@ mod tests {
         sort_by_identity(&mut records);
         assert_eq!(records[0].0, "identity-a");
         assert_eq!(records[1].0, "identity-z");
+    }
+
+    // --- parse_endpoint envelope-first regressions ---
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct Probe {
+        value: Option<i64>,
+    }
+
+    #[test]
+    fn parse_endpoint_valid_envelope() {
+        let bytes = br#"{"error_code":200,"result":{"value":42}}"#;
+        let result: Probe = parse_endpoint(bytes).unwrap();
+        assert_eq!(result, Probe { value: Some(42) });
+    }
+
+    #[test]
+    fn parse_endpoint_non_200_envelope_returns_error() {
+        let bytes = br#"{"error_code":500,"result":null}"#;
+        let result: Result<Probe, _> = parse_endpoint(bytes);
+        assert!(result.unwrap_err().contains("API envelope error: 500"));
+    }
+
+    #[test]
+    fn parse_endpoint_malformed_envelope_result_returns_error() {
+        let bytes = br#"{"error_code":200,"result":"not_a_probe"}"#;
+        let result: Result<Probe, _> = parse_endpoint(bytes);
+        assert!(result.unwrap_err().contains("envelope result parse"));
+    }
+
+    #[test]
+    fn parse_endpoint_bare_payload_when_no_error_code() {
+        let bytes = br#"{"value":7}"#;
+        let result: Probe = parse_endpoint(bytes).unwrap();
+        assert_eq!(result, Probe { value: Some(7) });
+    }
+
+    #[test]
+    fn parse_json_valid_envelope() {
+        let bytes = br#"{"error_code":200,"result":{"value":99}}"#;
+        let result: Probe = parse_json(bytes, "test").unwrap();
+        assert_eq!(result, Probe { value: Some(99) });
+    }
+
+    #[test]
+    fn parse_json_malformed_envelope_result_returns_parse_error() {
+        let bytes = br#"{"error_code":200,"result":"bad"}"#;
+        let result: Result<Probe, _> = parse_json(bytes, "test");
+        assert!(matches!(result, Err(CollectorError::Parse { .. })));
+    }
+
+    #[test]
+    fn parse_json_bare_payload_when_no_error_code() {
+        let bytes = br#"{"value":3}"#;
+        let result: Probe = parse_json(bytes, "test").unwrap();
+        assert_eq!(result, Probe { value: Some(3) });
+    }
+
+    #[test]
+    fn parse_endpoint_non_integer_error_code_is_rejected() {
+        let bytes = br#"{"error_code":"bad","value":5}"#;
+        let result: Result<Probe, _> = parse_endpoint(bytes);
+        assert!(result.unwrap_err().contains("not an integer"));
+    }
+
+    #[test]
+    fn parse_json_non_integer_error_code_is_rejected() {
+        let bytes = br#"{"error_code":"bad","value":6}"#;
+        let result: Result<Probe, _> = parse_json(bytes, "test");
+        assert!(matches!(result, Err(CollectorError::Parse(_))));
     }
 }

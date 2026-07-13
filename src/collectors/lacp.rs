@@ -1,7 +1,7 @@
 //! LACP group collector.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, ObservationPolicy,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientBool, ObservationPolicy,
     as_bool_lenient, fetch_json, field,
 };
 use crate::api::endpoints::{LACP_GROUP, LACP_INFO};
@@ -26,6 +26,34 @@ pub struct LacpInfo {
     #[serde(rename = "MaxPortsPerPortChannel")]
     pub max_ports_per_port_channel: Option<u64>,
 }
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct LacpMember {
+    #[serde(default, rename = "Active", alias = "Status", alias = "Selected")]
+    pub active: Option<LenientBool>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct LacpGroupValue {
+    #[serde(
+        default,
+        rename = "Members",
+        alias = "Ports",
+        alias = "MemberPorts",
+        alias = "member"
+    )]
+    pub members: Option<Vec<LacpMember>>,
+}
+
+pub(crate) fn parse_lacp_info(bytes: &[u8]) -> Result<LacpInfo, String> {
+    super::parse_endpoint(bytes)
+}
+
+pub(crate) fn parse_lacp_groups(bytes: &[u8]) -> Result<Vec<Keyed<LacpGroupValue>>, String> {
+    super::parse_endpoint(bytes)
+}
 #[derive(Debug, Clone, Default)]
 pub struct Group {
     pub members: u64,
@@ -48,7 +76,7 @@ impl PromCollector for LacpRenderer {
             return Ok(());
         };
         let mf = Family::<LagLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
-        let af = mf.clone();
+        let af = Family::<LagLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
         for (g, v) in &snap.1.0 {
             let l = LagLabel { lag: g.to_string() };
             mf.get_or_create(&l).set(v.members as f64);
@@ -336,5 +364,53 @@ mod tests {
             collector.run_cycle(&ctx, &meta).await,
             Err(CollectorError::Source(ApiError::HttpStatus(503)))
         ));
+    }
+    #[test]
+    fn renderer_emits_distinct_per_group_values() {
+        use prometheus_client::encoding::text::encode;
+
+        let cache = Arc::new(CachedSnapshot::new());
+        let mut data = BTreeMap::new();
+        data.insert(
+            1,
+            Group {
+                members: 2,
+                active: Some(1),
+            },
+        );
+        data.insert(
+            2,
+            Group {
+                members: 4,
+                active: Some(3),
+            },
+        );
+        cache.store(LacpData(data));
+
+        let renderer = LacpRenderer {
+            cache,
+            max_age: Duration::from_secs(60),
+        };
+        let mut registry = Registry::default();
+        registry.register_collector(Box::new(renderer));
+        let mut output = String::new();
+        assert!(encode(&mut output, &registry).is_ok());
+
+        assert!(
+            output.contains(r#"qss_lag_member_count{lag="1"} 2"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_lag_member_count{lag="2"} 4"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_lag_active_member_count{lag="1"} 1"#),
+            "{output}"
+        );
+        assert!(
+            output.contains(r#"qss_lag_active_member_count{lag="2"} 3"#),
+            "{output}"
+        );
     }
 }

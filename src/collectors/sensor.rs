@@ -63,6 +63,10 @@ pub struct SensorData {
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
+pub(crate) fn parse_sensor_data(bytes: &[u8]) -> Result<SensorData, String> {
+    super::parse_endpoint(bytes)
+}
+
 impl SensorData {
     fn temperatures(&self) -> BTreeMap<String, f64> {
         let mut out = BTreeMap::new();

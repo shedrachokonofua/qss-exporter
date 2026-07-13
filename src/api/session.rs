@@ -225,6 +225,47 @@ impl SessionManager {
             }
         }
     }
+    /// Notify the switch that the session is ending and return any transport
+    /// or HTTP failure to callers that need to verify logout.
+    pub async fn exit_checked(&self, client: &reqwest::Client) -> Result<(), ApiError> {
+        let url = format!("{}{}", self.base_url, EXIT_PATH);
+        let token = self.token.read().await.clone();
+        let Some(token) = token else {
+            *self.token.write().await = None;
+            self.metrics.set_logged_in(false);
+            return Err(ApiError::Auth("no session token".into()));
+        };
+        let result = tokio::time::timeout(self.exit_timeout, async {
+            let resp = client
+                .post(&url)
+                .bearer_auth(token.as_ref())
+                .send()
+                .await
+                .map_err(map_reqwest_err)?;
+            let status = resp.status();
+            if !status.is_success() {
+                return Err(
+                    if status == reqwest::StatusCode::UNAUTHORIZED
+                        || status == reqwest::StatusCode::FORBIDDEN
+                    {
+                        ApiError::Auth(format!("HTTP {}", status.as_u16()))
+                    } else {
+                        ApiError::HttpStatus(status.as_u16())
+                    },
+                );
+            }
+            Ok(())
+        })
+        .await;
+
+        *self.token.write().await = None;
+        self.metrics.set_logged_in(false);
+
+        match result {
+            Ok(result) => result,
+            Err(_) => Err(ApiError::Timeout),
+        }
+    }
 }
 
 fn map_reqwest_err(e: reqwest::Error) -> ApiError {

@@ -1,7 +1,7 @@
 //! Port link-status collector.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, ObservationPolicy,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientBool, ObservationPolicy,
     as_bool_lenient, fetch_json, field,
 };
 use crate::api::endpoints::PORTS_STATUS;
@@ -13,6 +13,7 @@ use prometheus_client::collector::Collector as PromCollector;
 use prometheus_client::encoding::{DescriptorEncoder, EncodeLabelSet, EncodeMetric};
 use prometheus_client::metrics::family::Family;
 use prometheus_client::metrics::gauge::Gauge;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -24,6 +25,22 @@ pub struct PortStatusData(pub BTreeMap<u8, bool>);
 struct PortLabel {
     port: String,
     kind: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct PortStatusValue {
+    #[serde(
+        default,
+        rename = "Link",
+        alias = "LinkStatus",
+        alias = "Status",
+        alias = "link"
+    )]
+    pub link: Option<LenientBool>,
+}
+
+pub(crate) fn parse_port_status(bytes: &[u8]) -> Result<Vec<Keyed<PortStatusValue>>, String> {
+    super::parse_endpoint(bytes)
 }
 #[derive(Debug)]
 pub struct PortStatusRenderer {
