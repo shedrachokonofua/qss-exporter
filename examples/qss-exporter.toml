@@ -1,113 +1,110 @@
 # qss-exporter example configuration
 #
-# Copy to /etc/qss-exporter/config.toml and edit for your switch.
-# Example values are not necessarily defaults — see src/config.rs for defaults.
+# Copy this file to /etc/qss-exporter/config.toml and edit the switch-specific
+# values. Every key is shown so the effective Phase 1 schema is explicit.
+
+[server]
+# The HTTP listener must be loopback or a specific internal address; wildcard
+# addresses (0.0.0.0 and ::) are rejected.
+listen = "127.0.0.1:9343"
+shutdown_timeout = "15s"
 
 [switch]
-# Unique switch identity — ASCII alphanumeric, underscore, hyphen, dot.
+# Stable source identity. Allowed characters: A-Z, a-z, 0-9, underscore, dot,
+# and hyphen.
 instance = "rack-switch"
 
-# Base URL of the QSS REST API v2. Only https:// is allowed in production;
-# set insecure_http = true for a plain http:// test/dev URL (logged at WARN).
+# Root URL only; endpoint paths are appended by the exporter.
 url = "https://192.168.2.221"
 
-# Credential files. The exporter reads these at startup and never logs them.
-# Prefer a systemd credential directory (LoadCredential=) or a 0600 file.
+# Prefer systemd credentials (LoadCredential=) so these files are readable only
+# by the service. The exporter never logs credential contents.
 username_file = "/run/credentials/qss-exporter.service/qss-username"
 password_file = "/run/credentials/qss-exporter.service/qss-password"
 
-# The device's self-signed certificate, pinned as the only trust root.
-# Obtain it by running scripts/capture-fixtures.sh step 2 against the switch.
+# Pin the switch's self-signed certificate as a trust root. The provenance is
+# the certificate-capture step 2 in scripts/capture-fixtures.sh.
 tls_ca_file = "/etc/qss-exporter/switch-ca.pem"
 
-# Explicit accepted-risk flags. tls_insecure accepts any certificate;
-# insecure_http allows http:// URLs. Both are logged at WARN on startup.
+# Explicit accepted-risk alternatives. tls_insecure accepts any certificate;
+# insecure_http permits an http:// URL for tests/development. Both are warned
+# about at startup. Keep both false in production.
 tls_insecure = false
 insecure_http = false
 
-# Per-request HTTP timeout.
 request_timeout = "10s"
-
-# Maximum concurrent API requests (1..=4).
 max_in_flight = 1
-
-# Minimum spacing between successive API requests.
 min_request_spacing = "200ms"
-
-# State directory for process lock, per-collector transition state, and quarantine.
 state_directory = "/var/lib/qss-exporter"
 
-[server]
-# HTTP listen address. Must be loopback or a specific internal address.
-listen = "127.0.0.1:9343"
-
-# Graceful shutdown timeout.
-shutdown_timeout = "15s"
-
 [observations]
-# When true, sealed NDJSON observation files are written to `directory`.
 enabled = true
-
-# Directory for sealed observation files. Must exist and be writable.
-# The OTel filelog receiver watches this directory.
 directory = "/var/lib/qss-exporter/observations"
-
-# File suffixes. Must start with '.' and must not be suffixes of one another.
 staging_suffix = ".tmp"
 sealed_suffix = ".ndjson"
-
-# Maximum records per sealed file.
 max_records_per_file = 5000
-
-# Maximum time to wait for a delivery write to complete before timing out.
 max_open_duration = "30s"
-
-# Emergency bounds: when the total size of sealed files exceeds this or the
-# oldest file is older than this, the oldest file is deleted and a gap event is
-# recorded in the next sealed file. Must be >= 1 MiB.
 emergency_max_age = "7d"
-emergency_max_bytes = 268435456
+emergency_max_bytes = 268435456 # 256 MiB; minimum is 1 MiB
 
-# ──────────────────────────────────────────────────────────────────────────
-# Collectors. Each has an `enabled` flag (default true except syslog),
-# an `interval` (humantime duration), and a `timeout` (default = interval
-# capped at 30s when not set).
-# ──────────────────────────────────────────────────────────────────────────
-
+# Each collector has enabled, interval, and timeout. A timeout omitted from a
+# hand-written config defaults to min(interval, 30s); values are explicit here.
 [collectors.device_info]
+enabled = true
 interval = "5m"
+timeout = "30s"
 
 [collectors.sensor]
+enabled = true
 interval = "30s"
+timeout = "30s"
 
 [collectors.port_stats]
+enabled = true
 interval = "30s"
+timeout = "30s"
 
 [collectors.port_status]
+enabled = true
 interval = "30s"
+timeout = "30s"
 
 [collectors.ddm]
+enabled = true
 interval = "30s"
+timeout = "30s"
 
 [collectors.cable]
+enabled = true
 interval = "5m"
+timeout = "30s"
 
 [collectors.fec]
+enabled = true
 interval = "2m"
+timeout = "30s"
 
 [collectors.lacp]
+enabled = true
 interval = "5m"
+timeout = "30s"
 
 [collectors.lldp]
+enabled = true
 interval = "2m"
+timeout = "30s"
 
 [collectors.mac_fdb]
+enabled = true
 interval = "2m"
+timeout = "30s"
 
 [collectors.syslog]
-# Disabled by default — delivers switch syslog entries as NDJSON files.
+# Syslog is disabled by default. When enabled, directory is required and is a
+# separate OTel/Loki file stream, not the observation stream above.
 enabled = false
 interval = "1m"
-# directory = "/var/lib/qss-exporter/syslog"
+timeout = "30s"
+directory = "/var/lib/qss-exporter/syslog"
 max_line_bytes = 2048
 max_entries_per_cycle = 500

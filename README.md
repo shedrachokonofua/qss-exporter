@@ -1,29 +1,100 @@
 # qss-exporter
 
-A Prometheus exporter and sealed-NDJSON observation pipeline for QNAP QSS switches.
+`qss-exporter` is a read-only Prometheus exporter and sealed-NDJSON
+observation pipeline for the QNAP QSW-M3216R-8S8T. It runs on the monitoring
+host, talks to the switch's QSS REST API v2 over one authenticated HTTPS
+session, caches each collector snapshot, and serves `/metrics`, `/healthz`,
+`/readyz`, and a small status page. Device identity, LLDP topology, and the
+full MAC forwarding table are delivered as bounded schema-v1 observations for
+an OTel filelog receiver.
 
-This exporter connects to a QNAP QSW switch over the QSS REST API v2,
-collects device identity, sensors, port statistics/status, SFP DDM, cable
-diagnostics, FEC, LAG, LLDP, and MAC FDB data, and exposes Prometheus metrics
-plus sealed NDJSON observations for an OTel filelog receiver.
+## Build and test
 
-## Scope
+The repository has no device dependency. Hand-authored fixtures under
+`tests/fixtures/` make normal builds and tests hermetic:
 
-This is the read-only exporter described in [`REQUIREMENTS.md`](REQUIREMENTS.md).
-Detailed contracts live under [`docs/`](docs/):
+```bash
+cargo build
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+cargo fmt --check
+```
 
-- [`docs/metrics.md`](docs/metrics.md) — metric names, types, labels, and absence semantics
-- [`docs/observations.md`](docs/observations.md) — NDJSON observation schema v1
-- [`docs/calibration.md`](docs/calibration.md) — flips to perform after real-device fixture capture
-- [`docs/fixture-capture.md`](docs/fixture-capture.md) — operator runbook for capturing fixtures
-- [`docs/otel-contract.md`](docs/otel-contract.md) — OTel filelog receiver reference
+The release profile enables LTO and symbol stripping for the single
+`qss-exporter` binary.
+
+## Configure and run
+
+Start with [`examples/qss-exporter.toml`](examples/qss-exporter.toml), copy it
+to `/etc/qss-exporter/config.toml`, and set the switch URL, instance,
+credential-file paths, TLS certificate, and state/observation directories.
+Systemd deployments should provide `qss-username` and `qss-password` with
+`LoadCredential=` rather than putting secrets in TOML. The pinned CA file can
+be captured by step 2 of [`scripts/capture-fixtures.sh`](scripts/capture-fixtures.sh).
+
+Run with the default config path:
+
+```bash
+qss-exporter
+```
+
+Or select a config explicitly:
+
+```bash
+qss-exporter --config /etc/qss-exporter/config.toml
+qss-exporter --version
+```
+
+Startup validates configuration and credentials, acquires the state lock,
+binds the listener, performs the QSS v2/version/login/readiness gate, and only
+then starts collectors. `/readyz` is 503 until that remote gate succeeds.
+Shutdown exits the QSS session best-effort and drains observations within the
+configured timeout.
+
+## Check mode
+
+`check` is read-only with respect to the switch and does not start collectors,
+acquire the process lock, or write observation records. It does contact the
+configured device and reports one `ok:`, `FAIL:`, or `skip:` line per check:
+
+```bash
+qss-exporter check --config /etc/qss-exporter/config.toml
+```
+
+The command exits 0 only when no check fails, 1 for failed checks, and 2 for
+usage errors. Running it against the example without credential files or a
+reachable switch is expected to produce actionable `FAIL:` lines and no
+`.ndjson` output.
+
+## Documentation
+
+* [`docs/metrics.md`](docs/metrics.md) — complete metric names, types, labels,
+  endpoints, and freshness/absence rules
+* [`docs/observations.md`](docs/observations.md) — NDJSON schema v1, IDs,
+  transitions, caps, sealing, and delivery recovery
+* [`docs/calibration.md`](docs/calibration.md) — evidence-backed flips for
+  counters, units, speed, guessed schemas, and authentication
+* [`docs/fixture-capture.md`](docs/fixture-capture.md) — live fixture capture
+  and calibration evidence map
+* [`docs/otel-contract.md`](docs/otel-contract.md) — OTel filelog receiver and
+  persistent-cursor reference
+* [`REQUIREMENTS.md`](REQUIREMENTS.md) — product and security requirements
 
 ## Fixture disclaimer
 
-All parsing in this repository is developed against hand-authored fixtures. It
-does not require access to a live switch at build or test time. Before deploying
-against a real QSW-M3216R-8S8T, run `scripts/capture-fixtures.sh` against the
-device and work through `docs/calibration.md`.
+This exporter was developed device-blind. Parsing is exercised against
+hand-authored response shapes, including deliberately guessed QSS fields. Before
+trusting rates, units, speed, or guessed schemas in production, run
+`scripts/capture-fixtures.sh` against the switch, sanitize the results, and work
+through every row in [`docs/calibration.md`](docs/calibration.md). Until then,
+the deliberate gauge and `_raw` forms are the safe contract.
+
+## Scope boundary (§18)
+
+The v1 service is read-only and emits Prometheus metrics plus OTel-compatible
+NDJSON; it does not mutate the switch, expose an ARP/uptime collector before a
+capture proves those endpoints, or ship a direct Loki client, and optional
+syslog delivery is off by default.
 
 ## License
 

@@ -1,71 +1,101 @@
-# Fixture capture runbook
+# Fixture-capture runbook
 
-The exporter is developed without access to a live QNAP QSW switch. All parsing
-is written against hand-authored fixtures under `tests/fixtures/`. When a device
-is available, replace them with real captures and use the resulting data to flip
-the deferred items in `docs/calibration.md`.
+`qss-exporter` was implemented without access to a live switch. The checked-in
+fixtures are hand-authored and intentionally conservative. This runbook is the
+operator procedure for replacing them with real QSS v2 payloads and gathering
+the evidence for every row in [`calibration.md`](calibration.md).
 
-## Prerequisites
+## Prerequisites and safety
 
-- `curl`
-- `jq`
-- `openssl`
-- `base64`
-- Network reachability to the switch on TCP/443
-- A switch user with read access to all probe-reachable endpoints
-  (`docs/metrics.md` lists the endpoints used)
+Install or provide `curl`, `jq`, `openssl`, and GNU `base64`. The capture host
+must reach the switch on TCP/443, and the QSS account must be able to read all
+probe-reachable endpoints. Use a private output directory: fixtures can contain
+MAC addresses, serial numbers, VLAN IDs, LLDP identities, and syslog messages.
+Never commit a real JWT or password.
 
-## Capture
+The script reads these environment variables:
+
+* `QSS_HOST` (default `192.168.2.221`)
+* `QSS_USERNAME` (required)
+* `QSS_PASSWORD` (required)
+* `OUT` (default `tests/fixtures/live`)
+
+Example:
 
 ```bash
 export QSS_HOST=192.168.2.221
-export QSS_USERNAME=admin
-export QSS_PASSWORD='your-password'
-export OUT=tests/fixtures/live
+export QSS_USERNAME='read-only-user'
+export QSS_PASSWORD='use-a-secret-store'
+export OUT="$(mktemp -d)"
 ./scripts/capture-fixtures.sh
 ```
 
-The script performs the following steps:
+## What the script captures
 
-1. Captures the device TLS certificate to `$OUT/switch-ca.pem`.
-2. Saves `/api/about` to `$OUT/about.json`.
-3. Logs in via `/api/v2/users/login` and stores the sanitized response in
-   `$OUT/login.raw.json` (the JWT is replaced with `"REDACTED"`).
-4. Captures every authed endpoint in the compiled endpoint table:
-   `system_board`, `system_info`, `system_sensor`, `ports_statistics`,
-   `ports_status`, `ports_ddm`, `ports_cable`, `ports_fec`, `lacp_group`,
-   `lacp_info`, `lldp_neighbors`, `mac_fdb`, `system_syslog`.
-5. Writes calibration extras:
-   - `ports_statistics.t+60.json`: a second sample 60 s later for counter
-     monotonicity checks.
-   - `arp/table`, `arp/count`, `system/uptime`: probe candidates with a
-     `.status` file recording the HTTP status (these endpoints are not yet
-     wired).
-6. Calls `/api/v2/users/exit`.
+The script is `set -euo pipefail` and performs the following operations:
 
-## Applying fixtures
+1. Captures the switch certificate with `openssl s_client` into
+   `$OUT/switch-ca.pem`. This is the CA file provenance used by
+   `examples/qss-exporter.toml`.
+2. Saves unauthenticated `/api/about` as `about.json`.
+3. Logs in at `/api/v2/users/login` with the candidate padded standard-base64
+   password encoding. It writes `login.raw.json` with `.result` replaced by
+   `"REDACTED"`; the JWT is held only in the shell and is never written.
+4. Captures each authenticated endpoint using the explicit mapping in
+   `scripts/capture-fixtures.sh`:
+
+   | Fixture | QSS path |
+   |---|---|
+   | `system_board.json` | `/api/v2/system/board` |
+   | `system_info.json` | `/api/v2/system/info` |
+   | `system_sensor.json` | `/api/v2/system/sensor` |
+   | `ports_statistics.json` | `/api/v2/ports/statistics` |
+   | `ports_status.json` | `/api/v2/ports/status` |
+   | `ports_ddm.json` | `/api/v2/ports/ddm/status` |
+   | `ports_cable.json` | `/api/v2/ports/cable/status` |
+   | `ports_fec.json` | `/api/v2/ports/fec` |
+   | `lacp_group.json` | `/api/v2/lacp/group/status` |
+   | `lacp_info.json` | `/api/v2/lacp/info` |
+   | `lldp_neighbors.json` | `/api/v2/lldp/neighbors/status` |
+   | `mac_fdb.json` | `/api/v2/mac/fdb/status` |
+   | `system_syslog.json` | `/api/v2/system/syslog` |
+
+5. Waits 60 seconds and captures `ports_statistics.t+60.json` for counter
+   evidence. It also probes `arp/table`, `arp/count`, and `system/uptime`,
+   writing each response and a `.status` file containing the HTTP status.
+   These are probe-to-ship candidates, not v1 collectors.
+6. Calls `/api/v2/users/exit` and prints the private-data reminder.
+
+The endpoint list above is intentionally duplicated from `src/api/endpoints.rs`;
+if the table changes, update this runbook and the script together.
+
+## Applying a sanitized capture
+
+Inspect every response for credentials, JWTs, hostnames, MACs, serials, and
+other estate identifiers. Keep the private originals out of Git. After
+sanitizing the endpoint payloads:
 
 ```bash
 cp "$OUT"/*.json tests/fixtures/
 cargo test
 ```
 
-## Calibration
+Do not copy `login.raw.json` into the fixture directory unless it is the
+redacted form. Run the focused collector tests first, then all repository gates.
 
-After capture, open `docs/calibration.md` and work through each item. The
-following table maps capture outputs to calibration items:
+## Calibration evidence map
 
-| Captured file | Settles | Calibration item in docs/calibration.md |
-|---|---|---|
-| `ports_statistics.json` + `ports_statistics.t+60.json` | Counter monotonicity | (1) port counters gauge→`_total` counter |
-| `ports_fec.json` | FEC monotonicity | (2) FEC gauge→`_total` counter |
-| `ports_ddm.json` | Unit confirmation | (3) DDM `_raw`→unit suffix |
-| `ports_status.json` | Speed field presence | (4) port speed metric |
-| `ports_status.json`, `ports_cable.json`, `ports_fec.json`, `lacp_group.json`, `lacp_info.json`, `lldp_neighbors.json`, `mac_fdb.json`, `system_syslog.json` | Exact schema vs guesses | (5) guessed schemas→exact structs |
-| `login.raw.json` | `AUTH_BODY_CODES`/base64/JWT lifetime | (6) auth calibration |
+Every calibration item is fed by a named capture output:
 
-## Security note
+| Calibration item | Evidence files | What to settle |
+|---:|---|---|
+| **(1) Port counters gauge → `_total`** | `ports_statistics.json`, `ports_statistics.t+60.json`, plus a post-reboot/reset sample | Monotonicity, width, and reset behavior for Rx/Tx octets and errors. |
+| **(2) FEC gauge → `_total`** | `ports_fec.json`, a later traffic sample, plus a post-reboot/reset sample | Whether corrected/uncorrected values are cumulative counters. |
+| **(3) DDM `_raw` → unit suffix** | `ports_ddm.json` and a vendor transceiver readout or QSS UI comparison | Unit and scale for temperature, Vcc, TxBias, TxPower, and RxPower. |
+| **(4) Port speed metric** | `ports_status.json` | Field name, negotiated-vs-capability meaning, enum/number form, and unit. |
+| **(5) Guessed schemas → exact structs** | `ports_status.json`, `ports_cable.json`, `ports_fec.json`, `lacp_group.json`, `lacp_info.json`, `lldp_neighbors.json`, `mac_fdb.json`, and `system_syslog.json` | Top-level/container shape, exact field names, nullability, enums, and units. |
+| **(6) Auth body codes, base64 variant, JWT lifetime** | `login.raw.json`, an expired-session/auth-error trace, and the session timing observed during capture | QSS body error code(s), password encoding variant, and session lifetime/refresh boundary. |
 
-Captured fixtures may contain MAC addresses, serial numbers, VLAN IDs, neighbor
-identities, and log messages. Keep the capture directory private or sanitize it
-before committing. Never commit `login.raw.json` with a real JWT.
+Open `docs/calibration.md` and perform the six flips only when the evidence is
+complete. The ARP/uptime probes and envelope behavior are recorded for future
+work, but are not part of these six Phase 8 flips.
