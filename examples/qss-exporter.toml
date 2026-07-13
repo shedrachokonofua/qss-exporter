@@ -1,1 +1,113 @@
 # qss-exporter example configuration
+#
+# Copy to /etc/qss-exporter/config.toml and edit for your switch.
+# Example values are not necessarily defaults — see src/config.rs for defaults.
+
+[switch]
+# Unique switch identity — ASCII alphanumeric, underscore, hyphen, dot.
+instance = "rack-switch"
+
+# Base URL of the QSS REST API v2. Only https:// is allowed in production;
+# set insecure_http = true for a plain http:// test/dev URL (logged at WARN).
+url = "https://192.168.2.221"
+
+# Credential files. The exporter reads these at startup and never logs them.
+# Prefer a systemd credential directory (LoadCredential=) or a 0600 file.
+username_file = "/run/credentials/qss-exporter.service/qss-username"
+password_file = "/run/credentials/qss-exporter.service/qss-password"
+
+# The device's self-signed certificate, pinned as the only trust root.
+# Obtain it by running scripts/capture-fixtures.sh step 2 against the switch.
+tls_ca_file = "/etc/qss-exporter/switch-ca.pem"
+
+# Explicit accepted-risk flags. tls_insecure accepts any certificate;
+# insecure_http allows http:// URLs. Both are logged at WARN on startup.
+tls_insecure = false
+insecure_http = false
+
+# Per-request HTTP timeout.
+request_timeout = "10s"
+
+# Maximum concurrent API requests (1..=4).
+max_in_flight = 1
+
+# Minimum spacing between successive API requests.
+min_request_spacing = "200ms"
+
+# State directory for process lock, per-collector transition state, and quarantine.
+state_directory = "/var/lib/qss-exporter"
+
+[server]
+# HTTP listen address. Must be loopback or a specific internal address.
+listen = "127.0.0.1:9343"
+
+# Graceful shutdown timeout.
+shutdown_timeout = "15s"
+
+[observations]
+# When true, sealed NDJSON observation files are written to `directory`.
+enabled = true
+
+# Directory for sealed observation files. Must exist and be writable.
+# The OTel filelog receiver watches this directory.
+directory = "/var/lib/qss-exporter/observations"
+
+# File suffixes. Must start with '.' and must not be suffixes of one another.
+staging_suffix = ".tmp"
+sealed_suffix = ".ndjson"
+
+# Maximum records per sealed file.
+max_records_per_file = 5000
+
+# Maximum time to wait for a delivery write to complete before timing out.
+max_open_duration = "30s"
+
+# Emergency bounds: when the total size of sealed files exceeds this or the
+# oldest file is older than this, the oldest file is deleted and a gap event is
+# recorded in the next sealed file. Must be >= 1 MiB.
+emergency_max_age = "7d"
+emergency_max_bytes = 268435456
+
+# ──────────────────────────────────────────────────────────────────────────
+# Collectors. Each has an `enabled` flag (default true except syslog),
+# an `interval` (humantime duration), and a `timeout` (default = interval
+# capped at 30s when not set).
+# ──────────────────────────────────────────────────────────────────────────
+
+[collectors.device_info]
+interval = "5m"
+
+[collectors.sensor]
+interval = "30s"
+
+[collectors.port_stats]
+interval = "30s"
+
+[collectors.port_status]
+interval = "30s"
+
+[collectors.ddm]
+interval = "30s"
+
+[collectors.cable]
+interval = "5m"
+
+[collectors.fec]
+interval = "2m"
+
+[collectors.lacp]
+interval = "5m"
+
+[collectors.lldp]
+interval = "2m"
+
+[collectors.mac_fdb]
+interval = "2m"
+
+[collectors.syslog]
+# Disabled by default — delivers switch syslog entries as NDJSON files.
+enabled = false
+interval = "1m"
+# directory = "/var/lib/qss-exporter/syslog"
+max_line_bytes = 2048
+max_entries_per_cycle = 500
