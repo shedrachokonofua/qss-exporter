@@ -353,7 +353,7 @@ async fn supervise(
                     std::future::pending().await
                 }
             } => {
-                if actor_alive && http_alive && collectors_alive {
+                if watchdog_live(collectors_alive, actor_alive, http_alive) {
                     let _ = sd_notify::notify(false, &[sd_notify::NotifyState::Watchdog]);
                 }
             }
@@ -504,7 +504,7 @@ async fn run_collector(
                 last_error_class = class;
                 consecutive_failures += 1;
                 record_failure(&ctx, name, class, consecutive_failures);
-                if collector.observation_policy() == ObservationPolicy::EveryCycle {
+                if should_emit_failed_control(collector.observation_policy(), &meta) {
                     failed_control(&ctx, &meta, class).await;
                 }
             }
@@ -512,7 +512,7 @@ async fn run_collector(
                 last_error_class = ErrorClass::Timeout;
                 consecutive_failures += 1;
                 record_failure(&ctx, name, ErrorClass::Timeout, consecutive_failures);
-                if collector.observation_policy() == ObservationPolicy::EveryCycle {
+                if should_emit_failed_control(collector.observation_policy(), &meta) {
                     failed_control(&ctx, &meta, ErrorClass::Timeout).await;
                 }
             }
@@ -550,6 +550,14 @@ fn record_failure(ctx: &CollectorCtx, collector: &'static str, class: ErrorClass
         .collector_consecutive_failures
         .get_or_create(&crate::outputs::prometheus::CollectorLabels { collector })
         .set(failures);
+}
+
+fn watchdog_live(collectors_alive: bool, actor_alive: bool, http_alive: bool) -> bool {
+    collectors_alive && actor_alive && http_alive
+}
+
+fn should_emit_failed_control(policy: ObservationPolicy, meta: &SnapshotMeta) -> bool {
+    policy == ObservationPolicy::EveryCycle && !meta.submitted.load(Ordering::SeqCst)
 }
 
 async fn failed_control(ctx: &CollectorCtx, meta: &SnapshotMeta, class: ErrorClass) {
@@ -647,6 +655,53 @@ mod tests {
 
         async fn close(&self) {
             self.closed.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum GateFailure {
+        None,
+        Preflight,
+        Get,
+        Parse,
+    }
+
+    struct GateClient {
+        failure: GateFailure,
+        close_calls: Arc<AtomicUsize>,
+        close_delay: Duration,
+    }
+
+    #[async_trait]
+    impl ApiClient for GateClient {
+        async fn preflight(&self) -> Result<(), ApiError> {
+            if matches!(self.failure, GateFailure::Preflight) {
+                Err(ApiError::Auth("test preflight failure".to_string()))
+            } else {
+                Ok(())
+            }
+        }
+
+        async fn get(&self, ep: &'static Endpoint) -> Result<Payload, ApiError> {
+            if matches!(self.failure, GateFailure::Get) {
+                return Err(ApiError::Timeout);
+            }
+            let bytes = if matches!(self.failure, GateFailure::Parse) {
+                b"not-json".to_vec()
+            } else {
+                b"{}".to_vec()
+            };
+            Ok(Payload {
+                bytes,
+                endpoint: ep.name,
+                started_at: Utc::now(),
+                duration: Duration::ZERO,
+            })
+        }
+
+        async fn close(&self) {
+            self.close_calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(self.close_delay).await;
         }
     }
 
@@ -794,5 +849,97 @@ mod tests {
         assert!(matches!(second, Err(RuntimeError::LockConflict)));
         first.shutdown();
         first.wait().await;
+    }
+
+    #[tokio::test]
+    async fn startup_remote_gate_closes_client_on_each_failure() {
+        let failures = [GateFailure::Preflight, GateFailure::Get, GateFailure::Parse];
+        for failure in failures {
+            let temp = TempDir::new().unwrap();
+            let close_calls = Arc::new(AtomicUsize::new(0));
+            let client = Arc::new(GateClient {
+                failure,
+                close_calls: close_calls.clone(),
+                close_delay: Duration::ZERO,
+            });
+            let mut registry = prometheus_client::registry::Registry::default();
+            let metrics = SelfMetrics::new(&mut registry);
+            let result = Runtime::start(
+                config(temp.path().to_path_buf()),
+                client,
+                Arc::new(crate::clock::SystemClock),
+                Vec::new(),
+                registry,
+                metrics,
+            )
+            .await;
+            assert!(matches!(result, Err(RuntimeError::RemoteGate(_))));
+            assert_eq!(close_calls.load(Ordering::SeqCst), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn shutdown_client_close_is_bounded_by_deadline() {
+        let temp = TempDir::new().unwrap();
+        let close_calls = Arc::new(AtomicUsize::new(0));
+        let client = Arc::new(GateClient {
+            failure: GateFailure::None,
+            close_calls: close_calls.clone(),
+            close_delay: Duration::from_secs(1),
+        });
+        let mut cfg = config(temp.path().to_path_buf());
+        cfg.server.shutdown_timeout = Duration::from_millis(30);
+        let mut registry = prometheus_client::registry::Registry::default();
+        let metrics = SelfMetrics::new(&mut registry);
+        let handle = Runtime::start(
+            cfg,
+            client,
+            Arc::new(crate::clock::SystemClock),
+            Vec::new(),
+            registry,
+            metrics,
+        )
+        .await
+        .unwrap();
+        handle.shutdown();
+        let joined = tokio::time::timeout(Duration::from_millis(250), handle.wait()).await;
+        assert!(joined.is_ok(), "shutdown exceeded its absolute deadline");
+        assert_eq!(close_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn watchdog_requires_a_live_collector() {
+        assert!(watchdog_live(true, true, true));
+        assert!(!watchdog_live(false, true, true));
+        assert!(!watchdog_live(true, false, true));
+        assert!(!watchdog_live(true, true, false));
+    }
+
+    #[test]
+    fn failed_control_requires_every_cycle_and_unsent_snapshot() {
+        let submitted = Arc::new(AtomicBool::new(false));
+        let meta = SnapshotMeta {
+            snapshot_id: ulid::Ulid::new(),
+            collector: "test",
+            source_type: "qss_switch",
+            source_instance: Arc::from("test"),
+            started_at: Utc::now(),
+            submitted: submitted.clone(),
+            status: SnapshotStatus::Complete,
+            error_class: None,
+        };
+        assert!(should_emit_failed_control(
+            ObservationPolicy::EveryCycle,
+            &meta
+        ));
+        assert!(!should_emit_failed_control(
+            ObservationPolicy::MetricsOnly,
+            &meta
+        ));
+        submitted.store(true, Ordering::SeqCst);
+        assert!(!should_emit_failed_control(
+            ObservationPolicy::EveryCycle,
+            &meta
+        ));
     }
 }
