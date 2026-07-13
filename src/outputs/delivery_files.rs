@@ -615,3 +615,124 @@ fn sync_directory(directory: &Path) -> Result<(), WriteError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::run_delivery_actor;
+    use crate::domain::observation::ObservationRecord;
+    use crate::domain::snapshot::{SnapshotMeta, SnapshotStatus};
+    use crate::outputs::observations::DeliveryHandle;
+    use crate::outputs::prometheus::SelfMetrics;
+    use chrono::Utc;
+    use prometheus_client::registry::Registry;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+
+    fn meta() -> SnapshotMeta {
+        let now = Utc::now();
+        SnapshotMeta {
+            snapshot_id: ulid::Ulid::from_datetime(now.into()),
+            collector: "test",
+            source_type: "qss_switch",
+            source_instance: Arc::from("test-switch"),
+            started_at: now,
+            submitted: Arc::new(AtomicBool::new(false)),
+            status: SnapshotStatus::Complete,
+            error_class: None,
+        }
+    }
+
+    fn record(meta: &SnapshotMeta) -> ObservationRecord {
+        ObservationRecord {
+            timestamp: meta.started_at,
+            schema_version: 1,
+            observation_id: "a".repeat(32),
+            snapshot_id: meta.snapshot_id.to_string(),
+            source_instance: meta.source_instance.clone(),
+            source_type: "qss_switch",
+            kind: "device",
+            event: None,
+            ip_address: None,
+            mac_address: None,
+            hostname: None,
+            interface: None,
+            network_segment: None,
+            pool: None,
+            state: None,
+            valid_from: meta.started_at,
+            valid_until: None,
+            confidence: "authoritative".to_string(),
+            attributes: serde_json::Map::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn actor_seals_record_and_control_line() {
+        let directory = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel(2);
+        let mut registry = Registry::default();
+        let metrics = SelfMetrics::new(&mut registry);
+        let actor = tokio::spawn(run_delivery_actor(
+            rx,
+            directory.path().to_path_buf(),
+            ".tmp".to_string(),
+            ".ndjson".to_string(),
+            metrics.clone(),
+            u64::MAX,
+            Duration::from_secs(3600),
+            5000,
+        ));
+        let handle = DeliveryHandle::new(tx, Duration::from_secs(2));
+        let snapshot = meta();
+        handle
+            .write_snapshot(
+                snapshot.clone(),
+                vec![record(&snapshot)],
+                snapshot.started_at,
+            )
+            .await
+            .unwrap();
+        drop(handle);
+        actor.await.unwrap();
+
+        let sealed = std::fs::read_dir(directory.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|entry| {
+                entry.path().extension().and_then(|value| value.to_str()) == Some("ndjson")
+            })
+            .expect("sealed file");
+        let lines = std::fs::read_to_string(sealed.path()).unwrap();
+        assert_eq!(lines.lines().count(), 2);
+        let control: serde_json::Value =
+            serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+        assert_eq!(control["kind"], "snapshot_complete");
+        assert_eq!(control["record_count"], 1);
+    }
+
+    #[tokio::test]
+    async fn actor_quarantines_leftover_staging() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("orphan.tmp"), b"partial").unwrap();
+        let (tx, rx) = mpsc::channel(1);
+        let mut registry = Registry::default();
+        let metrics = SelfMetrics::new(&mut registry);
+        let actor = tokio::spawn(run_delivery_actor(
+            rx,
+            directory.path().to_path_buf(),
+            ".tmp".to_string(),
+            ".ndjson".to_string(),
+            metrics,
+            u64::MAX,
+            Duration::from_secs(3600),
+            5000,
+        ));
+        drop(tx);
+        actor.await.unwrap();
+        assert!(directory.path().join("quarantine/orphan.tmp").exists());
+        assert!(!directory.path().join("orphan.tmp").exists());
+    }
+}

@@ -39,12 +39,10 @@ impl StateStore {
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    warn!(
-                        "state load: unreadable state file {}: {error}; treating as absent",
-                        path.display()
-                    );
-                }
+                warn!(
+                    "state load: unavailable state file {}: {error}; treating as absent",
+                    path.display()
+                );
                 return None;
             }
         };
