@@ -15,7 +15,7 @@ use tracing::{error, info, warn};
 use crate::api::ApiClient;
 use crate::api::endpoints::SYSTEM_INFO;
 use crate::clock::Clock;
-use crate::collectors::{Collector, CollectorCtx};
+use crate::collectors::{Collector, CollectorCtx, ObservationPolicy};
 use crate::config::Config;
 use crate::domain::snapshot::{SnapshotMeta, SnapshotStatus};
 use crate::error::ErrorClass;
@@ -208,17 +208,7 @@ impl Runtime {
             .local_addr()
             .map_err(|e| RuntimeError::Io(e.to_string()))?;
 
-        // Gate 7: preflight (about/version/login), then authenticated system_info.
-        client
-            .preflight()
-            .await
-            .map_err(|e| RuntimeError::RemoteGate(e.to_string()))?;
-        let payload = client
-            .get(SYSTEM_INFO)
-            .await
-            .map_err(|e| RuntimeError::RemoteGate(e.to_string()))?;
-        serde_json::from_slice::<serde_json::Value>(&payload.bytes)
-            .map_err(|e| RuntimeError::RemoteGate(format!("system_info parse: {e}")))?;
+        remote_gate(&client).await?;
 
         let ready = Arc::new(AtomicBool::new(true));
         let size_hint = Arc::new(AtomicUsize::new(0));
@@ -277,6 +267,27 @@ impl Runtime {
             _lock: lock_handle,
         })
     }
+}
+
+async fn remote_gate(client: &Arc<dyn ApiClient>) -> Result<(), RuntimeError> {
+    if let Err(error) = client.preflight().await {
+        client.close().await;
+        return Err(RuntimeError::RemoteGate(error.to_string()));
+    }
+    let payload = match client.get(SYSTEM_INFO).await {
+        Ok(payload) => payload,
+        Err(error) => {
+            client.close().await;
+            return Err(RuntimeError::RemoteGate(error.to_string()));
+        }
+    };
+    if let Err(error) = serde_json::from_slice::<serde_json::Value>(&payload.bytes) {
+        client.close().await;
+        return Err(RuntimeError::RemoteGate(format!(
+            "system_info parse: {error}"
+        )));
+    }
+    Ok(())
 }
 
 async fn run_http(listener: TcpListener, state: HttpState, shutdown_rx: watch::Receiver<bool>) {
@@ -342,7 +353,7 @@ async fn supervise(
                     std::future::pending().await
                 }
             } => {
-                if actor_alive && http_alive && (collectors_alive || collector_set.is_empty()) {
+                if actor_alive && http_alive && collectors_alive {
                     let _ = sd_notify::notify(false, &[sd_notify::NotifyState::Watchdog]);
                 }
             }
@@ -384,7 +395,15 @@ async fn supervise(
         }
     }
 
-    client.close().await;
+    let remaining = deadline
+        .checked_duration_since(tokio::time::Instant::now())
+        .unwrap_or(Duration::ZERO);
+    if tokio::time::timeout(remaining, client.close())
+        .await
+        .is_err()
+    {
+        warn!("API client close exceeded shutdown deadline");
+    }
     self_metrics.session_logged_in.set(0);
     info!("shutdown complete");
 }
@@ -431,6 +450,7 @@ async fn run_collector(
     }
 
     let mut consecutive_failures = 0i64;
+    let mut last_error_class = ErrorClass::Internal;
     let mut blind_spot_active = false;
     loop {
         if *shutdown_rx.borrow() {
@@ -481,14 +501,20 @@ async fn run_collector(
             }
             Ok(Err(error)) => {
                 let class = error.class();
+                last_error_class = class;
                 consecutive_failures += 1;
                 record_failure(&ctx, name, class, consecutive_failures);
-                failed_control(&ctx, &meta, class).await;
+                if collector.observation_policy() == ObservationPolicy::EveryCycle {
+                    failed_control(&ctx, &meta, class).await;
+                }
             }
             Err(_) => {
+                last_error_class = ErrorClass::Timeout;
                 consecutive_failures += 1;
                 record_failure(&ctx, name, ErrorClass::Timeout, consecutive_failures);
-                failed_control(&ctx, &meta, ErrorClass::Timeout).await;
+                if collector.observation_policy() == ObservationPolicy::EveryCycle {
+                    failed_control(&ctx, &meta, ErrorClass::Timeout).await;
+                }
             }
         }
 
@@ -498,7 +524,7 @@ async fn run_collector(
                 &ctx,
                 name,
                 "telemetry_blind_spot_started",
-                "internal",
+                last_error_class.as_str(),
                 consecutive_failures,
             )
             .await;
