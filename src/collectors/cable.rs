@@ -1,8 +1,8 @@
 //! Copper cable diagnostics collector.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientString, LenientU64,
-    ObservationPolicy, as_str, as_u64_lenient, fetch_json, field,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientString, ObservationPolicy,
+    as_str, fetch_json, field,
 };
 use crate::api::endpoints::PORTS_CABLE;
 use crate::domain::ports::parse_port_key;
@@ -18,10 +18,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// SFP/media info reported by the switch's cable-status endpoint.
 #[derive(Debug, Clone, Default)]
 pub struct CableValue {
-    pub state: String,
-    pub length: Option<u64>,
+    pub speed: Option<String>,
+    pub cable_type: Option<String>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct CableData(pub BTreeMap<u8, CableValue>);
@@ -29,83 +30,51 @@ pub struct CableData(pub BTreeMap<u8, CableValue>);
 #[allow(dead_code)]
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct CableWireValue {
-    #[serde(
-        default,
-        rename = "Status",
-        alias = "Result",
-        alias = "State",
-        alias = "TestResult"
-    )]
-    pub state: Option<LenientString>,
-    #[serde(default, rename = "Length", alias = "CableLength", alias = "CableLen")]
-    pub length: Option<LenientU64>,
+    #[serde(default, rename = "CableSpeed")]
+    pub cable_speed: Option<LenientString>,
+    #[serde(default, rename = "CableType")]
+    pub cable_type: Option<LenientString>,
 }
 
 pub(crate) fn parse_cable(bytes: &[u8]) -> Result<Vec<Keyed<CableWireValue>>, String> {
     super::parse_endpoint(bytes)
 }
 #[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
-struct StateLabel {
+struct CableInfoLabel {
     port: String,
-    state: String,
-}
-#[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
-struct PortLabel {
-    port: String,
+    cable_type: String,
+    cable_speed: String,
 }
 #[derive(Debug)]
 pub struct CableRenderer {
     cache: Arc<CachedSnapshot<CableData>>,
     max_age: Duration,
 }
-fn state(s: &str) -> &'static str {
-    let s = s.to_ascii_lowercase();
-    if s.contains("ok") || s.contains("normal") {
-        "ok"
-    } else if s.contains("open") {
-        "open"
-    } else if s.contains("short") {
-        "short"
-    } else if s.contains("cross") {
-        "crosstalk"
-    } else {
-        "other"
-    }
-}
 impl PromCollector for CableRenderer {
     fn encode(&self, mut encoder: DescriptorEncoder<'_>) -> Result<(), std::fmt::Error> {
         let Some(snap) = self.cache.load_fresh(self.max_age) else {
             return Ok(());
         };
-        let sf = Family::<StateLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
-        let lf = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let info = Family::<CableInfoLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
         for (p, v) in &snap.1.0 {
-            sf.get_or_create(&StateLabel {
+            // Only ports reporting a media type (a plugged transceiver) get a series.
+            let Some(cable_type) = v.cable_type.as_deref().filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            info.get_or_create(&CableInfoLabel {
                 port: p.to_string(),
-                state: v.state.clone(),
+                cable_type: cable_type.to_string(),
+                cable_speed: v.speed.clone().unwrap_or_default(),
             })
             .set(1.0);
-            if let Some(n) = v.length {
-                lf.get_or_create(&PortLabel {
-                    port: p.to_string(),
-                })
-                .set(n as f64);
-            }
         }
         let d = encoder.encode_descriptor(
-            "qss_port_cable_state",
-            "Cable diagnostic state (one-hot)",
+            "qss_port_cable_info",
+            "Cable/media info per port (value is always 1)",
             None,
-            sf.metric_type(),
+            info.metric_type(),
         )?;
-        sf.encode(d)?;
-        let d = encoder.encode_descriptor(
-            "qss_port_cable_length_meters",
-            "Cable diagnostic length in meters",
-            None,
-            lf.metric_type(),
-        )?;
-        lf.encode(d)?;
+        info.encode(d)?;
         Ok(())
     }
 }
@@ -185,21 +154,20 @@ impl Collector for CableCollector {
             let Some(p) = parse_port_key(&row.key) else {
                 continue;
             };
-            let Some(raw) = as_str(field(&val, &["Status", "Result", "State", "TestResult"]))
-            else {
-                continue;
-            };
-            out.insert(
-                p,
-                CableValue {
-                    state: state(raw).into(),
-                    length: as_u64_lenient(field(&val, &["Length", "CableLength", "CableLen"])),
-                },
-            );
+            let speed = as_str(field(&val, &["CableSpeed"]))
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let cable_type = as_str(field(&val, &["CableType"]))
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            out.insert(p, CableValue { speed, cable_type });
         }
+        // Every port is reported (most with empty media fields); the renderer
+        // emits only ports with a populated CableType. Zero parsed rows on a
+        // non-empty response is still a shape failure.
         if had_rows && out.is_empty() {
             return Err(CollectorError::VersionUnsupported(
-                "ports_cable: no status field resolved".into(),
+                "ports_cable: no rows resolved".into(),
             ));
         }
         self.cache.store(CableData(out));
@@ -257,10 +225,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn states() {
-        assert_eq!(state("cross talk"), "crosstalk");
-        assert_eq!(state("bad"), "other");
+    #[tokio::test]
+    async fn parses_cable_media_from_fixture() {
+        let temp = TempDir::new().expect("temp directory");
+        let client = Arc::new(FixtureClient::new(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"),
+        ));
+        let ctx = context(client, temp.path());
+        let (collector, _, cache) =
+            CableCollector::new(Duration::from_secs(30), Duration::from_secs(5));
+        let now = ctx.now();
+        collector
+            .run_cycle(&ctx, &meta(now))
+            .await
+            .expect("cable cycle");
+        let snapshot = cache
+            .load_fresh(Duration::from_secs(30))
+            .expect("cable snapshot");
+        // Port 9 has a fibre SFP; ports without a module report empty strings.
+        let nine = snapshot.1.0.get(&9).expect("port 9 present");
+        assert_eq!(nine.cable_type.as_deref(), Some("Fiber"));
+        assert_eq!(nine.speed.as_deref(), Some("10000"));
+        let one = snapshot.1.0.get(&1).expect("port 1 present");
+        assert_eq!(one.cable_type, None);
     }
 
     #[tokio::test]
@@ -269,36 +256,27 @@ mod tests {
         let client = Arc::new(FixtureClient::new(temp.path().to_path_buf()));
         client.with_payload(
             "ports_cable",
-            br#"[{"key":"1","val":{"Status":"OK","Length":10}},{"key":"malformed","val":"not an object"},{"key":"2","val":{"Status":"Open","CableLength":"20"}}]"#.to_vec(),
+            br#"[{"key":"9","val":{"CableSpeed":"10000","CableType":"Fiber"}},{"key":"malformed","val":"not an object"},{"key":"1","val":{"CableSpeed":"","CableType":""}}]"#.to_vec(),
         );
         let ctx = context(client, temp.path());
         let (collector, _, cache) =
             CableCollector::new(Duration::from_secs(30), Duration::from_secs(5));
         let now = ctx.now();
-
         collector
             .run_cycle(&ctx, &meta(now))
             .await
             .expect("cable cycle");
-
         let snapshot = cache
             .load_fresh(Duration::from_secs(30))
             .expect("cable snapshot");
         assert_eq!(
-            snapshot.1.0.get(&1).map(|value| value.state.as_str()),
-            Some("ok")
+            snapshot.1.0.get(&9).and_then(|v| v.cable_type.as_deref()),
+            Some("Fiber")
         );
+        // The empty-media port parses but carries no cable_type.
         assert_eq!(
-            snapshot.1.0.get(&1).and_then(|value| value.length),
-            Some(10)
-        );
-        assert_eq!(
-            snapshot.1.0.get(&2).map(|value| value.state.as_str()),
-            Some("open")
-        );
-        assert_eq!(
-            snapshot.1.0.get(&2).and_then(|value| value.length),
-            Some(20)
+            snapshot.1.0.get(&1).and_then(|v| v.cable_type.as_deref()),
+            None
         );
     }
 }

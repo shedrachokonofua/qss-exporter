@@ -80,14 +80,16 @@ reachable switch is expected to produce actionable `FAIL:` lines and no
   persistent-cursor reference
 * [`REQUIREMENTS.md`](REQUIREMENTS.md) — product and security requirements
 
-## Fixture disclaimer
+## Live-device validation
 
-This exporter was developed device-blind. Parsing is exercised against
-hand-authored response shapes, including deliberately guessed QSS fields. Before
-trusting rates, units, speed, or guessed schemas in production, run
-`scripts/capture-fixtures.sh` against the switch, sanitize the results, and work
-through every row in [`docs/calibration.md`](docs/calibration.md). Until then,
-the deliberate gauge and `_raw` forms are the safe contract.
+Originally developed device-blind, the exporter has now been validated against a
+live QNAP QSW-M3216R-8S8T (QSS REST API v2 over HTTPS). `qss-exporter check`
+exits 0 — every endpoint authenticates, reads, and parses — and a live
+`/metrics` scrape renders every family with real values (MAC FDB, per-port
+speed/duplex, SFP DDM, LACP, LLDP, sensors). Fixtures and DTOs were corrected to
+the verified wire shapes; see `CHANGELOG.md` for the specific fixes. Remaining
+deployment-side items: pin the switch CA (`tls_insecure` is only for the
+validation run) and confirm the `_raw` DDM unit scales in `docs/calibration.md`.
 
 ## Scope boundary (§18)
 

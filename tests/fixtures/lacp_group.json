@@ -1,1 +1,74 @@
-[{"key":"1","val":{"Members":[{"Port":17,"Active":true},{"Port":18,"Active":false}]}},{"key":"2","val":{"Ports":[]}}]
+[
+  {
+    "key": "1",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 17
+    }
+  },
+  {
+    "key": "2",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 18
+    }
+  },
+  {
+    "key": "3",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 19
+    }
+  },
+  {
+    "key": "4",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 20
+    }
+  },
+  {
+    "key": "5",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 21
+    }
+  },
+  {
+    "key": "6",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 22
+    }
+  },
+  {
+    "key": "7",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 23
+    }
+  },
+  {
+    "key": "8",
+    "val": {
+      "ActiveMembers": null,
+      "StandbyMembers": null,
+      "AggrMode": 3,
+      "InterfaceIndex": 24
+    }
+  }
+]

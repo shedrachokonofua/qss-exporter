@@ -45,11 +45,16 @@ pub(crate) struct SyslogEntry {
     #[serde(
         default,
         rename = "Message",
+        alias = "Event",
         alias = "Desc",
         alias = "Description",
         alias = "Content"
     )]
     pub message: Option<LenientString>,
+    #[serde(default, rename = "Facility", alias = "facility")]
+    pub facility: Option<LenientString>,
+    #[serde(default, rename = "Tag", alias = "tag")]
+    pub tag: Option<LenientString>,
 }
 
 /// Parse the syslog endpoint, accepting a keyed array first, then a bare array.
@@ -77,6 +82,8 @@ struct SyslogRecord {
     source_instance: String,
     source_type: &'static str,
     severity: &'static str,
+    facility: String,
+    tag: String,
     message: String,
 }
 
@@ -315,6 +322,8 @@ impl SyslogCollector {
             source_instance: instance.to_string(),
             source_type: "qss_syslog",
             severity: map_severity(&field_str(&entry.severity)),
+            facility: sanitize_message(&field_str(&entry.facility), 64),
+            tag: sanitize_message(&field_str(&entry.tag), 64),
             message: sanitize_message(&field_str(&entry.message), self.max_line_bytes),
         }
     }
@@ -398,6 +407,8 @@ mod tests {
             time: Some(LenientString(time.to_string())),
             severity: Some(LenientString(level.to_string())),
             message: Some(LenientString(message.to_string())),
+            facility: None,
+            tag: None,
         }
     }
 
@@ -478,6 +489,8 @@ mod tests {
             source_instance: "sw".to_string(),
             source_type: "qss_syslog",
             severity: "info",
+            facility: "user".to_string(),
+            tag: "QNAP_".to_string(),
             message: "hello".to_string(),
         }];
         sink.write_cycle("sw", now, &records).unwrap();

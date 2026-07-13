@@ -1,1 +1,74 @@
-[{"key":"1","val":{"MacAddr":"AA:BB:CC:DD:EE:FF","Port":1,"Vlan":10,"Type":"dynamic"}},{"key":"2","val":{"Mac":"11-22-33-44-55-66","Interface":"Port 9","VlanId":"20","EntryType":"dynamic"}},{"key":"3","val":{"MacAddress":"de:ad:be:ef:00:01","PortId":"2","VLAN":10}}]
+[
+  {
+    "key": [
+      "1",
+      "aa:bb:cc:00:00:00"
+    ],
+    "val": {
+      "Index": 1,
+      "Port": "0",
+      "Type": "static",
+      "Dynamic": false
+    }
+  },
+  {
+    "key": [
+      "1",
+      "aa:bb:cc:00:00:01"
+    ],
+    "val": {
+      "Index": 2,
+      "Port": "4",
+      "Type": "dynamic",
+      "Dynamic": true
+    }
+  },
+  {
+    "key": [
+      "1",
+      "aa:bb:cc:00:00:02"
+    ],
+    "val": {
+      "Index": 3,
+      "Port": "1",
+      "Type": "dynamic",
+      "Dynamic": true
+    }
+  },
+  {
+    "key": [
+      "1",
+      "aa:bb:cc:00:00:03"
+    ],
+    "val": {
+      "Index": 4,
+      "Port": "8",
+      "Type": "dynamic",
+      "Dynamic": true
+    }
+  },
+  {
+    "key": [
+      "1",
+      "aa:bb:cc:00:00:04"
+    ],
+    "val": {
+      "Index": 5,
+      "Port": "11",
+      "Type": "dynamic",
+      "Dynamic": true
+    }
+  },
+  {
+    "key": [
+      "1",
+      "aa:bb:cc:00:00:05"
+    ],
+    "val": {
+      "Index": 6,
+      "Port": "13",
+      "Type": "dynamic",
+      "Dynamic": true
+    }
+  }
+]

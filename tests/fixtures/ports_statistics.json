@@ -1,1 +1,218 @@
-[{"key":"1","val":{"RxOctets":6416488521050,"RxErrors":2,"TxOctets":5316488521050,"FCSErrors":1}},{"key":"2","val":{"RxOctets":100,"RxErrors":0,"TxOctets":200,"FCSErrors":0}},{"key":"9","val":{"RxOctets":300,"RxErrors":0,"TxOctets":400,"FCSErrors":0}},{"key":"17","val":{"RxOctets":0,"RxErrors":0,"TxOctets":0,"FCSErrors":0}}]
+[
+  {
+    "key": "1",
+    "val": {
+      "RxOctets": 6579842870575,
+      "RxErrors": 0,
+      "TxOctets": 12243142516105,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "2",
+    "val": {
+      "RxOctets": 107679157859,
+      "RxErrors": 0,
+      "TxOctets": 665810190096,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "3",
+    "val": {
+      "RxOctets": 10071855820210,
+      "RxErrors": 0,
+      "TxOctets": 58308390122535,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "4",
+    "val": {
+      "RxOctets": 726380028,
+      "RxErrors": 0,
+      "TxOctets": 2695117788,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "5",
+    "val": {
+      "RxOctets": 343033460673,
+      "RxErrors": 0,
+      "TxOctets": 2181813914247,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "6",
+    "val": {
+      "RxOctets": 28761472,
+      "RxErrors": 0,
+      "TxOctets": 2047995312,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "7",
+    "val": {
+      "RxOctets": 9998147313,
+      "RxErrors": 0,
+      "TxOctets": 825506349902,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "8",
+    "val": {
+      "RxOctets": 64728993580819,
+      "RxErrors": 0,
+      "TxOctets": 8824227723,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "9",
+    "val": {
+      "RxOctets": 108359031202201,
+      "RxErrors": 0,
+      "TxOctets": 106957336160970,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "10",
+    "val": {
+      "RxOctets": 65169766726593,
+      "RxErrors": 0,
+      "TxOctets": 43214455217520,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "11",
+    "val": {
+      "RxOctets": 3102870107705,
+      "RxErrors": 0,
+      "TxOctets": 78149296850040,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "12",
+    "val": {
+      "RxOctets": 80989626141895,
+      "RxErrors": 0,
+      "TxOctets": 36497376268694,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "13",
+    "val": {
+      "RxOctets": 1182322522852,
+      "RxErrors": 0,
+      "TxOctets": 1612062998157,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "14",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "15",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "16",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "17",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "18",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "19",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "20",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "21",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "22",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "23",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  },
+  {
+    "key": "24",
+    "val": {
+      "RxOctets": 0,
+      "RxErrors": 0,
+      "TxOctets": 0,
+      "FCSErrors": 0
+    }
+  }
+]

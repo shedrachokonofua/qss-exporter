@@ -1,1 +1,114 @@
-[{"key":"1","val":{"Status":"normal","Length":18}},{"key":"2","val":{"Result":"open","CableLength":12}},{"key":"3","val":{"State":"short"}}]
+[
+  {
+    "key": "1",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "2",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "3",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "4",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "5",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "6",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "7",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "8",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "9",
+    "val": {
+      "CableSpeed": "10000",
+      "CableType": "Fiber"
+    }
+  },
+  {
+    "key": "10",
+    "val": {
+      "CableSpeed": "10000",
+      "CableType": "Fiber"
+    }
+  },
+  {
+    "key": "11",
+    "val": {
+      "CableSpeed": "10000",
+      "CableType": "Fiber"
+    }
+  },
+  {
+    "key": "12",
+    "val": {
+      "CableSpeed": "10000",
+      "CableType": "Fiber"
+    }
+  },
+  {
+    "key": "13",
+    "val": {
+      "CableSpeed": "10000",
+      "CableType": "Fiber"
+    }
+  },
+  {
+    "key": "14",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "15",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  },
+  {
+    "key": "16",
+    "val": {
+      "CableSpeed": "",
+      "CableType": ""
+    }
+  }
+]

@@ -1,1 +1,6 @@
-{"Hostname":"qss-switch","Model":"QSW-M3216R-8S8T","Product":"QSW","ApiVersion":"v2"}
+{
+  "Hostname": "QSW-M3216R-8S8T",
+  "Model": "M3216R-8S8T",
+  "Product": "QSW-M3216R-8S8T",
+  "ApiVersion": "v2"
+}

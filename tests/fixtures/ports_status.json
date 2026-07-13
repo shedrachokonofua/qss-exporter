@@ -1,1 +1,194 @@
-[{"key":"1","val":{"Link":"up"}},{"key":"2","val":{"LinkStatus":true}},{"key":"9","val":{"Status":"down"}},{"key":"17","val":{"link":1}}]
+[
+  {
+    "key": "1",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "2",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "2500"
+    }
+  },
+  {
+    "key": "3",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "2500"
+    }
+  },
+  {
+    "key": "4",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "100"
+    }
+  },
+  {
+    "key": "5",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "6",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "100"
+    }
+  },
+  {
+    "key": "7",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "2500"
+    }
+  },
+  {
+    "key": "8",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "2500"
+    }
+  },
+  {
+    "key": "9",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "10",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "11",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "12",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "13",
+    "val": {
+      "Link": true,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "14",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "15",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "16",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": true,
+      "Speed": "10000"
+    }
+  },
+  {
+    "key": "17",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  },
+  {
+    "key": "18",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  },
+  {
+    "key": "19",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  },
+  {
+    "key": "20",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  },
+  {
+    "key": "21",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  },
+  {
+    "key": "22",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  },
+  {
+    "key": "23",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  },
+  {
+    "key": "24",
+    "val": {
+      "Link": false,
+      "FullDuplexStatus": false,
+      "Speed": "0"
+    }
+  }
+]

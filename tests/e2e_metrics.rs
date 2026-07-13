@@ -73,12 +73,12 @@ async fn e2e_metrics_and_http_endpoints() {
     assert_value(
         &metrics,
         r#"qss_temperature_celsius{sensor="switch"}"#,
-        48.0,
+        53.0,
     );
     assert_value(
         &metrics,
         r#"qss_port_receive_bytes{port="1",kind="rj45"}"#,
-        6_416_488_521_050.0,
+        6_579_842_870_575.0,
     );
     assert_value(&metrics, r#"qss_sfp_voltage_volts{port="9"}"#, 3.26);
     assert_value(&metrics, "qss_lldp_neighbor_count", 1.0);

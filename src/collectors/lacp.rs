@@ -1,8 +1,8 @@
 //! LACP group collector.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientBool, ObservationPolicy,
-    as_bool_lenient, fetch_json, field,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, ObservationPolicy, fetch_json,
+    field,
 };
 use crate::api::endpoints::{LACP_GROUP, LACP_INFO};
 use crate::domain::snapshot::SnapshotMeta;
@@ -29,22 +29,15 @@ pub struct LacpInfo {
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, serde::Deserialize)]
-pub(crate) struct LacpMember {
-    #[serde(default, rename = "Active", alias = "Status", alias = "Selected")]
-    pub active: Option<LenientBool>,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct LacpGroupValue {
-    #[serde(
-        default,
-        rename = "Members",
-        alias = "Ports",
-        alias = "MemberPorts",
-        alias = "member"
-    )]
-    pub members: Option<Vec<LacpMember>>,
+    #[serde(default, rename = "ActiveMembers")]
+    pub active_members: Option<Vec<serde_json::Value>>,
+    #[serde(default, rename = "StandbyMembers")]
+    pub standby_members: Option<Vec<serde_json::Value>>,
+    #[serde(default, rename = "AggrMode")]
+    pub aggr_mode: Option<i64>,
+    #[serde(default, rename = "InterfaceIndex")]
+    pub interface_index: Option<i64>,
 }
 
 pub(crate) fn parse_lacp_info(bytes: &[u8]) -> Result<LacpInfo, String> {
@@ -56,8 +49,10 @@ pub(crate) fn parse_lacp_groups(bytes: &[u8]) -> Result<Vec<Keyed<LacpGroupValue
 }
 #[derive(Debug, Clone, Default)]
 pub struct Group {
-    pub members: u64,
-    pub active: Option<u64>,
+    pub active_members: u64,
+    pub standby_members: u64,
+    pub aggr_mode: Option<i64>,
+    pub interface_index: Option<i64>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct LacpData(pub BTreeMap<u8, Group>);
@@ -75,29 +70,38 @@ impl PromCollector for LacpRenderer {
         let Some(snap) = self.cache.load_fresh(self.max_age) else {
             return Ok(());
         };
-        let mf = Family::<LagLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
-        let af = Family::<LagLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let active = Family::<LagLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let standby = Family::<LagLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let mode = Family::<LagLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
         for (g, v) in &snap.1.0 {
             let l = LagLabel { lag: g.to_string() };
-            mf.get_or_create(&l).set(v.members as f64);
-            if let Some(n) = v.active {
-                af.get_or_create(&l).set(n as f64);
+            active.get_or_create(&l).set(v.active_members as f64);
+            standby.get_or_create(&l).set(v.standby_members as f64);
+            if let Some(m) = v.aggr_mode {
+                mode.get_or_create(&l).set(m as f64);
             }
         }
         let d = encoder.encode_descriptor(
-            "qss_lag_member_count",
-            "Number of members in each LACP group",
-            None,
-            mf.metric_type(),
-        )?;
-        mf.encode(d)?;
-        let d = encoder.encode_descriptor(
-            "qss_lag_active_member_count",
+            "qss_lacp_active_members",
             "Number of active members in each LACP group",
             None,
-            af.metric_type(),
+            active.metric_type(),
         )?;
-        af.encode(d)?;
+        active.encode(d)?;
+        let d = encoder.encode_descriptor(
+            "qss_lacp_standby_members",
+            "Number of standby members in each LACP group",
+            None,
+            standby.metric_type(),
+        )?;
+        standby.encode(d)?;
+        let d = encoder.encode_descriptor(
+            "qss_lacp_aggr_mode",
+            "LACP aggregation mode per group",
+            None,
+            mode.metric_type(),
+        )?;
+        mode.encode(d)?;
         Ok(())
     }
 }
@@ -185,32 +189,18 @@ impl Collector for LacpCollector {
                 continue;
             };
             group_count += 1;
-            let Some(value) = field(&val, &["Members", "Ports", "MemberPorts", "member"]) else {
-                out.insert(group, Group::default());
-                continue;
+            let count = |names: &[&str]| -> u64 {
+                field(&val, names)
+                    .and_then(Value::as_array)
+                    .map_or(0, |a| a.len() as u64)
             };
-            let Some(members) = value.as_array() else {
-                out.insert(group, Group::default());
-                continue;
-            };
-            let mut active = 0u64;
-            let mut resolved = false;
-            for member in members {
-                if let Some(obj) = member.as_object()
-                    && let Some(v) = field(obj, &["Active", "Status", "Selected"])
-                    && let Some(up) = as_bool_lenient(Some(v))
-                {
-                    resolved = true;
-                    if up {
-                        active += 1;
-                    }
-                }
-            }
             out.insert(
                 group,
                 Group {
-                    members: members.len() as u64,
-                    active: resolved.then_some(active),
+                    active_members: count(&["ActiveMembers"]),
+                    standby_members: count(&["StandbyMembers"]),
+                    aggr_mode: field(&val, &["AggrMode"]).and_then(Value::as_i64),
+                    interface_index: field(&val, &["InterfaceIndex"]).and_then(Value::as_i64),
                 },
             );
         }
@@ -291,7 +281,7 @@ mod tests {
         client.with_payload("lacp_info", br#"{}"#.to_vec());
         client.with_payload(
             "lacp_group",
-            br#"[{"key":"1","val":{"Members":[{"Active":true},{"Active":false}]}},{"key":"malformed","val":"not an object"},{"key":"2","val":{"Ports":[{"Selected":"yes"}]}}]"#.to_vec(),
+            br#"[{"key":"1","val":{"ActiveMembers":null,"StandbyMembers":null,"AggrMode":3,"InterfaceIndex":17}},{"key":"malformed","val":"not an object"},{"key":"2","val":{"ActiveMembers":[{},{}],"StandbyMembers":[{}],"AggrMode":5}}]"#.to_vec(),
         );
         let ctx = context(client, temp.path());
         let (collector, _, cache) =
@@ -306,10 +296,10 @@ mod tests {
         let snapshot = cache
             .load_fresh(Duration::from_secs(30))
             .expect("LACP snapshot");
-        assert_eq!(snapshot.1.0.get(&1).map(|group| group.members), Some(2));
-        assert_eq!(snapshot.1.0.get(&1).and_then(|group| group.active), Some(1));
-        assert_eq!(snapshot.1.0.get(&2).map(|group| group.members), Some(1));
-        assert_eq!(snapshot.1.0.get(&2).and_then(|group| group.active), Some(1));
+        assert_eq!(snapshot.1.0.get(&1).map(|g| g.active_members), Some(0));
+        assert_eq!(snapshot.1.0.get(&1).and_then(|g| g.aggr_mode), Some(3));
+        assert_eq!(snapshot.1.0.get(&2).map(|g| g.active_members), Some(2));
+        assert_eq!(snapshot.1.0.get(&2).map(|g| g.standby_members), Some(1));
     }
 
     #[tokio::test]
@@ -374,15 +364,19 @@ mod tests {
         data.insert(
             1,
             Group {
-                members: 2,
-                active: Some(1),
+                active_members: 2,
+                standby_members: 1,
+                aggr_mode: Some(3),
+                interface_index: Some(17),
             },
         );
         data.insert(
             2,
             Group {
-                members: 4,
-                active: Some(3),
+                active_members: 4,
+                standby_members: 0,
+                aggr_mode: Some(5),
+                interface_index: Some(18),
             },
         );
         cache.store(LacpData(data));
@@ -397,19 +391,15 @@ mod tests {
         assert!(encode(&mut output, &registry).is_ok());
 
         assert!(
-            output.contains(r#"qss_lag_member_count{lag="1"} 2"#),
+            output.contains(r#"qss_lacp_active_members{lag="1"} 2"#),
             "{output}"
         );
         assert!(
-            output.contains(r#"qss_lag_member_count{lag="2"} 4"#),
+            output.contains(r#"qss_lacp_standby_members{lag="1"} 1"#),
             "{output}"
         );
         assert!(
-            output.contains(r#"qss_lag_active_member_count{lag="1"} 1"#),
-            "{output}"
-        );
-        assert!(
-            output.contains(r#"qss_lag_active_member_count{lag="2"} 3"#),
+            output.contains(r#"qss_lacp_aggr_mode{lag="2"} 5"#),
             "{output}"
         );
     }

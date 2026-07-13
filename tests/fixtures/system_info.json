@@ -1,1 +1,6 @@
-{"hostname":"qss-switch","mac":"aa:bb:cc:dd:ee:01"}
+{
+  "hostname": "rack-switch",
+  "contact": "info@aricent.com",
+  "location": "ARICENT",
+  "mac": "aa:bb:cc:00:00:01"
+}

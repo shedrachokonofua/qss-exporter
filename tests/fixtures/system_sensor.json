@@ -1,1 +1,21 @@
-{"CPU":40.0,"SwitchTemp":48.0,"MaxSwitchTemp":70.0,"Fan1Speed":1200.0,"Fan2Speed":1180.0,"FanCount":2.0,"MinFanRpm":1000.0,"MaxFanRpm":1500.0,"PHY1":33.0,"PHY2":34.0,"SYS1":29.0}
+{
+  "CPU": 51,
+  "Fan1Speed": 3901,
+  "Fan2Speed": 3982,
+  "FanCount": 2,
+  "MaxFanRpm": 10450,
+  "MaxSwitchTemp": 75,
+  "MinFanRpm": 1360,
+  "PHY1": 76,
+  "PHY2": 76,
+  "PHY3": 76,
+  "PHY4": 76,
+  "PHY5": 71,
+  "PHY6": 71,
+  "PHY7": 71,
+  "PHY8": 71,
+  "SYS1": 48,
+  "SYS2": 49,
+  "SYS3": 53,
+  "SwitchTemp": 53
+}

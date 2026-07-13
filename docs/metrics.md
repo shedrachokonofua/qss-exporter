@@ -71,20 +71,21 @@ section disappears after three missed intervals as described above.
 | `qss_port_transmit_bytes` | **gauge pending [M]** | `port`, `kind` | `/api/v2/ports/statistics` | Raw `TxOctets`; same deliberate gauge and absence semantics as receive bytes. |
 | `qss_port_receive_errors` | **gauge pending [M]** | `port`, `kind` | `/api/v2/ports/statistics` | Raw `RxErrors`; same deliberate gauge pending [M]. |
 | `qss_port_fcs_errors` | **gauge pending [M]** | `port`, `kind` | `/api/v2/ports/statistics` | Raw `FCSErrors`; same deliberate gauge pending [M]. |
-| `qss_port_link_up` | gauge (`0`/`1`) | `port`, `kind` | `/api/v2/ports/status` | Link state only when a recognized link field is present. Speed is intentionally not emitted until calibration item 4. A shape mismatch fails the collector instead of silently exporting an empty success. |
+| `qss_port_link_up` | gauge (`0`/`1`) | `port`, `kind` | `/api/v2/ports/status` | Link state from the `Link` boolean. A shape mismatch fails the collector instead of silently exporting an empty success. |
+| `qss_port_speed_mbps` | gauge | `port`, `kind` | `/api/v2/ports/status` | Negotiated port speed from `Speed` (verified Mbps on the live switch: a 10G link reports `10000`). Absent when the field is missing. |
+| `qss_port_full_duplex` | gauge (`0`/`1`) | `port`, `kind` | `/api/v2/ports/status` | Duplex from `FullDuplexStatus`; absent when the field is missing. |
 | `qss_sfp_temperature_celsius` | gauge | `port="9"`–`"16"` | `/api/v2/ports/ddm/status` | Populated SFP temperature; an empty cage (all five DDM values are `0.0`) has no series, never a zero series. |
 | `qss_sfp_voltage_volts` | gauge | `port="9"`–`"16"` | `/api/v2/ports/ddm/status` | Populated SFP `Vcc` in volts; empty cages are absent. |
 | `qss_sfp_tx_bias_raw` | gauge | `port="9"`–`"16"` | `/api/v2/ports/ddm/status` | Raw `TxBias`; source unit is unconfirmed, so the name deliberately has `_raw`. Empty cages are absent. |
 | `qss_sfp_tx_power_raw` | gauge | `port="9"`–`"16"` | `/api/v2/ports/ddm/status` | Raw `TxPower`; source unit is unconfirmed (`_raw`). Empty cages are absent. |
 | `qss_sfp_rx_power_raw` | gauge | `port="9"`–`"16"` | `/api/v2/ports/ddm/status` | Raw `RxPower`; source unit is unconfirmed (`_raw`). Empty cages are absent. |
-| `qss_port_cable_state` | gauge (one-hot, `1`) | `port="1"`–`"8"`, `state` from `ok|open|short|crosstalk|other` | `/api/v2/ports/cable/status` | One state series per recognized row. Missing status rows are absent; zero resolvable rows is a visible shape failure. |
-| `qss_port_cable_length_meters` | gauge | `port="1"`–`"8"` | `/api/v2/ports/cable/status` | Cable length when present. QSS reports meters for this field; missing lengths are absent. |
-| `qss_port_fec_corrected` | **gauge pending [M]** | `port`, `kind` | `/api/v2/ports/fec` | Raw corrected-FEC count. It remains a gauge until calibration item 2 establishes monotonic counter semantics. |
-| `qss_port_fec_uncorrected` | **gauge pending [M]** | `port`, `kind` | `/api/v2/ports/fec` | Raw uncorrected-FEC count; same deliberate gauge pending [M]. |
-| `qss_lag_member_count` | gauge | `lag="1"`–`"8"` | `/api/v2/lacp/group/status` | Number of members in each group. A group with an empty member array exports zero; a group with no member array is also treated as an empty LAG. |
-| `qss_lag_active_member_count` | gauge | `lag="1"`–`"8"` | `/api/v2/lacp/group/status` | Active-member count when member status is resolvable; absent when no status field can be resolved. |
+| `qss_port_cable_info` | gauge (always `1`) | `port`, `cable_type`, `cable_speed` | `/api/v2/ports/cable/status` | SFP/media info: one series per port reporting a non-empty `CableType` (for example `Fiber` at `10000`). Ports with no module report empty fields and get no series. This endpoint exposes media identity, not copper TDR results. |
+| `qss_port_fec_info` | gauge (always `1`) | `port`, `negotiation_type` | `/api/v2/ports/fec` | One series per port reporting a non-empty `NegotiationType`. The live switch reports empty negotiation on every port, so the family is normally absent. The device exposes no corrected/uncorrected FEC counters. |
+| `qss_lacp_active_members` | gauge | `lag="1"`–`"8"` | `/api/v2/lacp/group/status` | Count of `ActiveMembers` per aggregation group (`null` list → 0). |
+| `qss_lacp_standby_members` | gauge | `lag="1"`–`"8"` | `/api/v2/lacp/group/status` | Count of `StandbyMembers` per group (`null` list → 0). |
+| `qss_lacp_aggr_mode` | gauge | `lag="1"`–`"8"` | `/api/v2/lacp/group/status` | Device-reported `AggrMode` per group; absent when not present. |
 | `qss_lldp_neighbor_count` | gauge | none | `/api/v2/lldp/neighbors/status` | Total LLDP neighbors, including zero for a successful empty snapshot. The neighbor identities are observations, never labels. |
-| `qss_mac_table_entries` | gauge | `port="1"`–`"24"` or `"other"` | `/api/v2/mac/fdb/status` | Number of learned FDB entries per bounded port bucket. VLAN and MAC are intentionally not labels; sum the family for a whole-table total. Invalid rows are retained as a partial observation snapshot, but invalid MACs do not create a metric series. |
+| `qss_mac_table_entries` | gauge | `port="0"`–`"24"` or `"other"` | `/api/v2/mac/fdb/status` | Number of learned FDB entries per bounded port bucket. The QSS element carries VLAN+MAC in a composite `key` array and port/type in `val`; VLAN and MAC are intentionally not labels. Sum the family for a whole-table total. |
 
 LACP configuration (`/api/v2/lacp/info`) is used to validate group shape and
 capacity; it intentionally has no standalone metric.

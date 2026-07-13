@@ -1,5 +1,58 @@
 [
-  { "key": "1", "val": { "Time": "2026-01-01T00:00:00Z", "Level": "info", "Message": "System boot complete" } },
-  { "key": "2", "val": { "Time": "2026-01-01T00:00:05Z", "Level": "warning", "Message": "Port 9 link down" } },
-  { "key": "3", "val": { "Time": "2026-01-01T00:00:10Z", "Level": "err", "Message": "SFP read failure on port 12" } }
+  {
+    "Facility": "user",
+    "Level": "info",
+    "Time": "2025-03-13 04:38:44 +0000",
+    "Tag": "QNAP_",
+    "Event": "Detected an SFP module on port 9 (type: SFP+) operating at a speed of 10G.\n"
+  },
+  {
+    "Facility": "user",
+    "Level": "info",
+    "Time": "2025-03-13 04:38:44 +0000",
+    "Tag": "QNAP_",
+    "Event": "Detected an SFP module on port 10 (type: SFP+) operating at a speed of 10G.\n"
+  },
+  {
+    "Facility": "user",
+    "Level": "info",
+    "Time": "2025-03-13 04:39:31 +0000",
+    "Tag": "QNAP_CFA",
+    "Event": "Interface \"VLAN 3\" status is in \"Up\" mode.\n"
+  },
+  {
+    "Facility": "user",
+    "Level": "info",
+    "Time": "2025-03-13 04:39:31 +0000",
+    "Tag": "QNAP_MSR",
+    "Event": "Performed a switch cold boot.\n"
+  },
+  {
+    "Facility": "user",
+    "Level": "info",
+    "Time": "2025-03-13 04:39:35 +0000",
+    "Tag": "QNAP_CFA",
+    "Event": "Changed port \"Slot0/6\" to Up state.\n"
+  },
+  {
+    "Facility": "user",
+    "Level": "warning",
+    "Time": "2025-03-13 18:26:19 +0000",
+    "Tag": "QNAP_WEB",
+    "Event": "User \"admin\" failed to log in to web portal using IP address \"10.0.4.12\".\n"
+  },
+  {
+    "Facility": "user",
+    "Level": "warning",
+    "Time": "2025-08-24 06:59:34 +0000",
+    "Tag": "QNAP_WEB",
+    "Event": "User \"admin\" failed to log in to web portal using IP address \"10.0.4.3\".\n"
+  },
+  {
+    "Facility": "user",
+    "Level": "warning",
+    "Time": "2026-04-26 17:03:46 +0000",
+    "Tag": "QNAP_WEB",
+    "Event": "User \"admin\" failed to log in to web portal using IP address \"10.0.4.10\".\n"
+  }
 ]

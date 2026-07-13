@@ -360,13 +360,10 @@ async fn check_enabled_collectors(
         results.push(
             read_one("read-cable", client, PORTS_CABLE, |bytes| {
                 let rows = collectors::cable::parse_cable(bytes)?;
-                if rows
-                    .iter()
-                    .any(|row| parse_port_key(&row.key).is_some() && row.val.state.is_some())
-                {
+                if !rows.is_empty() && rows.iter().all(|row| parse_port_key(&row.key).is_some()) {
                     Ok(())
                 } else {
-                    Err("no cable status field resolved".to_string())
+                    Err("no cable rows resolved".to_string())
                 }
             })
             .await,
@@ -376,13 +373,10 @@ async fn check_enabled_collectors(
         results.push(
             read_one("read-fec", client, PORTS_FEC, |bytes| {
                 let rows = collectors::fec::parse_fec(bytes)?;
-                if rows.iter().any(|row| {
-                    parse_port_key(&row.key).is_some()
-                        && (row.val.corrected.is_some() || row.val.uncorrected.is_some())
-                }) {
+                if !rows.is_empty() && rows.iter().all(|row| parse_port_key(&row.key).is_some()) {
                     Ok(())
                 } else {
-                    Err("no FEC field resolved".to_string())
+                    Err("no FEC rows resolved".to_string())
                 }
             })
             .await,
@@ -411,16 +405,12 @@ async fn check_enabled_collectors(
     if config.collectors.mac_fdb.enabled {
         results.push(
             read_one("read-mac_fdb", client, MAC_FDB, |bytes| {
-                let rows = collectors::mac_fdb::parse_fdb(bytes)?;
-                if rows.iter().all(|row| {
-                    row.val
-                        .mac
-                        .as_ref()
-                        .is_some_and(|mac| normalize_mac(&mac.0).is_some())
-                }) {
-                    Ok(())
-                } else {
+                let (entries, partial) = collectors::mac_fdb::parse_fdb(bytes)?;
+                if partial {
                     Err("malformed MAC FDB row".to_string())
+                } else {
+                    let _ = entries;
+                    Ok(())
                 }
             })
             .await,
@@ -502,6 +492,7 @@ async fn read_payload(
     }
 }
 
+#[cfg(test)]
 fn normalize_mac(value: &str) -> Option<String> {
     let hex: String = value
         .chars()

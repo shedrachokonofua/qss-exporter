@@ -1,1 +1,15 @@
-[{"key":"9","val":{"ChassisId":"aa:bb:cc:dd:ee:ff","PortId":"1","PortDescription":"Uplink","SystemName":"U7-Pro","SystemDescription":"UniFi access point","SystemCapabilities":15,"ManagementAddress":"192.168.1.20"}}]
+[
+  {
+    "key": "2",
+    "val": {
+      "ChassisId": "28:70:4e:00:00:01",
+      "PortIdSubtype": 3,
+      "PortId": "28:70:4e:00:00:01",
+      "PortDescription": "eth0",
+      "SystemName": "U7-Pro",
+      "SystemDescription": "U7-Pro, 8.6.11.18870",
+      "SystemCapabilities": 12,
+      "ManagementAddress": "10.0.2.240"
+    }
+  }
+]

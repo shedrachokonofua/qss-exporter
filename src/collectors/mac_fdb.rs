@@ -1,8 +1,8 @@
 //! MAC forwarding database collector and observations.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientString, LenientU64,
-    ObservationPolicy, as_str, as_u64_lenient, enforce_cap, fetch_json, field,
+    Collector, CollectorCtx, CollectorError, CycleReport, ObservationPolicy, as_str,
+    as_u64_lenient, enforce_cap, fetch_json, field,
 };
 use crate::api::endpoints::MAC_FDB;
 use crate::domain::identity::derive_observation_id;
@@ -31,40 +31,6 @@ pub struct FdbEntry {
     pub entry_type: Option<String>,
 }
 
-#[allow(dead_code)]
-#[derive(Debug, Clone, serde::Deserialize)]
-pub(crate) struct FdbWireValue {
-    #[serde(
-        default,
-        rename = "MacAddr",
-        alias = "Mac",
-        alias = "MacAddress",
-        alias = "mac"
-    )]
-    pub mac: Option<LenientString>,
-    #[serde(
-        default,
-        rename = "Port",
-        alias = "PortId",
-        alias = "Interface",
-        alias = "port"
-    )]
-    pub port: Option<LenientString>,
-    #[serde(
-        default,
-        rename = "Vlan",
-        alias = "VlanId",
-        alias = "VLAN",
-        alias = "vlan"
-    )]
-    pub vlan: Option<LenientU64>,
-    #[serde(default, rename = "Type", alias = "EntryType")]
-    pub entry_type: Option<LenientString>,
-}
-
-pub(crate) fn parse_fdb(bytes: &[u8]) -> Result<Vec<Keyed<FdbWireValue>>, String> {
-    super::parse_endpoint(bytes)
-}
 impl FdbEntry {
     fn identity(&self) -> String {
         format!(
@@ -178,18 +144,20 @@ fn parse_rows(rows: &[Value]) -> (Vec<FdbEntry>, bool) {
             partial = true;
             continue;
         };
-        let Some(val) = obj.get("val").and_then(Value::as_object) else {
+        // The QSS FDB element carries VLAN and MAC in a composite 2-element
+        // key array: key = [vlan, mac]. The val object holds Port/Type/Dynamic.
+        let key = obj.get("key").and_then(Value::as_array);
+        let val = obj.get("val").and_then(Value::as_object);
+        let (Some(key), Some(val)) = (key, val) else {
             partial = true;
             continue;
         };
-        let Some(mac) =
-            as_str(field(val, &["MacAddr", "Mac", "MacAddress", "mac"])).and_then(normalize_mac)
-        else {
+        let Some(mac) = key.get(1).and_then(Value::as_str).and_then(normalize_mac) else {
             partial = true;
             continue;
         };
+        let vlan = key.first().and_then(as_u64_from);
         let port = parse_port_value(field(val, &["Port", "PortId", "Interface", "port"]));
-        let vlan = as_u64_lenient(field(val, &["Vlan", "VlanId", "VLAN", "vlan"]));
         let entry_type = as_str(field(val, &["Type", "EntryType"]))
             .map(|s| s.chars().filter(|c| !c.is_control()).take(64).collect());
         entries.push(FdbEntry {
@@ -200,6 +168,17 @@ fn parse_rows(rows: &[Value]) -> (Vec<FdbEntry>, bool) {
         });
     }
     (entries, partial)
+}
+
+/// Parse a `Value` that may be a decimal number or a decimal string into u64.
+fn as_u64_from(value: &Value) -> Option<u64> {
+    as_u64_lenient(Some(value))
+}
+
+/// Parse the raw endpoint bytes into FDB entries (used by the check command).
+pub(crate) fn parse_fdb(bytes: &[u8]) -> Result<(Vec<FdbEntry>, bool), String> {
+    let rows: Vec<Value> = super::parse_endpoint(bytes)?;
+    Ok(parse_rows(&rows))
 }
 fn observation(
     meta: &SnapshotMeta,
@@ -499,8 +478,8 @@ mod tests {
     #[test]
     fn numeric_port_is_parsed() {
         let rows = [serde_json::json!({
-            "key": "1",
-            "val": {"Mac": "AA:BB:CC:DD:EE:FF", "Port": 1}
+            "key": ["1", "AA:BB:CC:DD:EE:FF"],
+            "val": {"Port": 1, "Type": "static", "Dynamic": false}
         })];
         let (entries, partial) = parse_rows(&rows);
         assert!(!partial);
@@ -550,7 +529,7 @@ mod tests {
         let temp = TempDir::new().expect("temp directory");
         let client = Arc::new(FixtureClient::new(temp.path().to_path_buf()));
         let payload_port_1 =
-            br#"[{"key":"1","val":{"Mac":"AA:BB:CC:DD:EE:FF","Port":"1","Vlan":10}}]"#;
+            br#"[{"key":["10","AA:BB:CC:DD:EE:FF"],"val":{"Port":"1","Type":"dynamic","Dynamic":true}}]"#;
         client.with_payload("mac_fdb", payload_port_1.to_vec());
         let (tx, mut rx) = mpsc::channel::<WriteRequest>(2);
         let responder = tokio::spawn(async move {
@@ -579,7 +558,7 @@ mod tests {
             .expect("first FDB cycle");
 
         let payload_port_2 =
-            br#"[{"key":"2","val":{"Mac":"AA:BB:CC:DD:EE:FF","Port":"2","Vlan":10}}]"#;
+            br#"[{"key":["10","AA:BB:CC:DD:EE:FF"],"val":{"Port":"2","Type":"dynamic","Dynamic":true}}]"#;
         client.with_payload("mac_fdb", payload_port_2.to_vec());
         let second_meta = meta(ctx.now());
         collector

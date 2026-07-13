@@ -1,8 +1,8 @@
 //! Port link-status collector.
 
 use super::{
-    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientBool, ObservationPolicy,
-    as_bool_lenient, fetch_json, field,
+    Collector, CollectorCtx, CollectorError, CycleReport, Keyed, LenientBool, LenientString,
+    ObservationPolicy, as_bool_lenient, as_u64_lenient, fetch_json, field,
 };
 use crate::api::endpoints::PORTS_STATUS;
 use crate::domain::ports::{parse_port_key, port_kind};
@@ -19,14 +19,22 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Per-port link state, negotiated speed, and duplex.
 #[derive(Debug, Clone, Default)]
-pub struct PortStatusData(pub BTreeMap<u8, bool>);
+pub struct PortStatusEntry {
+    pub link: bool,
+    pub full_duplex: Option<bool>,
+    pub speed_mbps: Option<u64>,
+}
+#[derive(Debug, Clone, Default)]
+pub struct PortStatusData(pub BTreeMap<u8, PortStatusEntry>);
 #[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
 struct PortLabel {
     port: String,
     kind: String,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct PortStatusValue {
     #[serde(
@@ -37,6 +45,10 @@ pub(crate) struct PortStatusValue {
         alias = "link"
     )]
     pub link: Option<LenientBool>,
+    #[serde(default, rename = "FullDuplexStatus", alias = "FullDuplex")]
+    pub full_duplex: Option<LenientBool>,
+    #[serde(default, rename = "Speed", alias = "LinkSpeed")]
+    pub speed: Option<LenientString>,
 }
 
 pub(crate) fn parse_port_status(bytes: &[u8]) -> Result<Vec<Keyed<PortStatusValue>>, String> {
@@ -52,23 +64,46 @@ impl PromCollector for PortStatusRenderer {
         let Some(snap) = self.cache.load_fresh(self.max_age) else {
             return Ok(());
         };
-        let fam = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
-        for (p, up) in &snap.1.0 {
-            if let Some(kind) = port_kind(*p) {
-                fam.get_or_create(&PortLabel {
-                    port: p.to_string(),
-                    kind: kind.as_str().into(),
-                })
-                .set(f64::from(*up));
+        let up = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let speed = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        let duplex = Family::<PortLabel, Gauge<f64, std::sync::atomic::AtomicU64>>::default();
+        for (p, entry) in &snap.1.0 {
+            let Some(kind) = port_kind(*p) else {
+                continue;
+            };
+            let label = PortLabel {
+                port: p.to_string(),
+                kind: kind.as_str().into(),
+            };
+            up.get_or_create(&label).set(f64::from(entry.link));
+            if let Some(mbps) = entry.speed_mbps {
+                speed.get_or_create(&label).set(mbps as f64);
+            }
+            if let Some(fd) = entry.full_duplex {
+                duplex.get_or_create(&label).set(f64::from(fd));
             }
         }
         let d = encoder.encode_descriptor(
             "qss_port_link_up",
             "Whether a QSS port link is up",
             None,
-            fam.metric_type(),
+            up.metric_type(),
         )?;
-        fam.encode(d)?;
+        up.encode(d)?;
+        let d = encoder.encode_descriptor(
+            "qss_port_speed_mbps",
+            "Negotiated QSS port speed in Mbps",
+            None,
+            speed.metric_type(),
+        )?;
+        speed.encode(d)?;
+        let d = encoder.encode_descriptor(
+            "qss_port_full_duplex",
+            "Whether a QSS port is in full-duplex mode",
+            None,
+            duplex.metric_type(),
+        )?;
+        duplex.encode(d)?;
         Ok(())
     }
 }
@@ -155,7 +190,16 @@ impl Collector for PortStatusCollector {
             if let Some(link) =
                 as_bool_lenient(field(&val, &["Link", "LinkStatus", "Status", "link"]))
             {
-                out.insert(port, link);
+                let full_duplex = as_bool_lenient(field(&val, &["FullDuplexStatus", "FullDuplex"]));
+                let speed_mbps = as_u64_lenient(field(&val, &["Speed", "LinkSpeed"]));
+                out.insert(
+                    port,
+                    PortStatusEntry {
+                        link,
+                        full_duplex,
+                        speed_mbps,
+                    },
+                );
             }
         }
         if had_rows && out.is_empty() {
@@ -248,7 +292,30 @@ mod tests {
         let snapshot = cache
             .load_fresh(Duration::from_secs(30))
             .expect("port status snapshot");
-        assert_eq!(snapshot.1.0.get(&1), Some(&true));
-        assert_eq!(snapshot.1.0.get(&2), Some(&false));
+        assert_eq!(snapshot.1.0.get(&1).map(|e| e.link), Some(true));
+        assert_eq!(snapshot.1.0.get(&2).map(|e| e.link), Some(false));
+    }
+
+    #[tokio::test]
+    async fn parses_speed_and_duplex_from_fixture() {
+        let temp = TempDir::new().expect("temp directory");
+        let client = Arc::new(FixtureClient::new(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"),
+        ));
+        let ctx = context(client, temp.path());
+        let (collector, _, cache) =
+            PortStatusCollector::new(Duration::from_secs(30), Duration::from_secs(5));
+        let now = ctx.now();
+        collector
+            .run_cycle(&ctx, &meta(now))
+            .await
+            .expect("port status cycle");
+        let snapshot = cache
+            .load_fresh(Duration::from_secs(30))
+            .expect("port status snapshot");
+        let one = snapshot.1.0.get(&1).expect("port 1 present");
+        assert!(one.link);
+        assert_eq!(one.speed_mbps, Some(10000));
+        assert_eq!(one.full_duplex, Some(true));
     }
 }

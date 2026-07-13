@@ -1,1 +1,7 @@
-{"MacAddr":"AA:BB:CC:DD:EE:01","SerialNumber":"QSS-SN-001","ChipId":"chip-1","Model":"QSW-M3216R-8S8T","Product":"QSW"}
+{
+  "MacAddr": "aa:bb:cc:00:00:01",
+  "SerialNumber": "SANITIZED0000",
+  "ChipId": "AC5X",
+  "Model": "M3216R-8S8T",
+  "Product": "QSW-M3216R-8S8T"
+}

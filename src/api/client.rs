@@ -240,13 +240,21 @@ impl ApiClient for ProductionClient {
         use crate::api::endpoints::ABOUT;
 
         let payload = self.do_get(ABOUT, None).await?;
-        #[derive(Deserialize)]
+        // The device wraps the payload in {error_code, error_message, result}.
+        // Accept both the enveloped form and a bare object so the startup gate
+        // matches the envelope-tolerant collector parse path.
+        let value: serde_json::Value =
+            serde_json::from_slice(&payload.bytes).map_err(|e| ApiError::Parse(e.to_string()))?;
+        let body = value.get("result").unwrap_or(&value);
+        let api_version = body
+            .get("ApiVersion")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| ApiError::Parse("about: missing ApiVersion".to_string()))?
+            .to_string();
         struct About {
-            #[serde(rename = "ApiVersion")]
             api_version: String,
         }
-        let about: About =
-            serde_json::from_slice(&payload.bytes).map_err(|e| ApiError::Parse(e.to_string()))?;
+        let about = About { api_version };
         if about.api_version != "v2" {
             return Err(ApiError::VersionUnsupported(about.api_version));
         }
