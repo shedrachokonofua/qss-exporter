@@ -1,0 +1,75 @@
+[package]
+name = "qss-exporter"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.0"
+license = "MIT OR Apache-2.0"
+description = "Prometheus exporter and NDJSON observation pipeline for QNAP QSS switches"
+
+[lib]
+name = "qss_exporter"
+path = "src/lib.rs"
+
+[[bin]]
+name = "qss-exporter"
+path = "src/main.rs"
+
+[features]
+fixtures = []
+
+[dependencies]
+# async runtime
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "time", "signal", "sync"] }
+# HTTP server
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+# HTTP client
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots"] }
+# base64 (login body)
+base64 = "0.22"
+# serde
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = "1.0"
+toml = "0.9"
+# metrics
+prometheus-client = "0.23"
+# snapshot cache
+arc-swap = "1.7"
+# logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+# errors
+thiserror = "2.0"
+# time
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+# ids
+ulid = "1.2"
+sha2 = "0.10"
+hex = "0.4"
+# systemd notify
+sd-notify = "0.4"
+# flock / dir fsync
+rustix = { version = "1.0", features = ["fs"] }
+# jitter
+fastrand = "2.3"
+# dyn async traits
+async-trait = "0.1"
+# humantime TOML durations
+humantime-serde = "1.1"
+
+[dev-dependencies]
+tempfile = "3.20"
+proptest = "1.7"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+uninlined_format_args = "warn"
+redundant_clone = "warn"

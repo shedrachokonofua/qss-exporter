@@ -1,0 +1,31 @@
+# cargo-deny policy — see https://embarkstudios.github.io/cargo-deny/
+# Run: cargo deny check
+
+[advisories]
+# Deny any crate with a known security advisory.
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+# Allowed licenses for all dependencies. A crate under anything else fails CI.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Multiple major versions of the same crate are a warning, not a hard failure.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

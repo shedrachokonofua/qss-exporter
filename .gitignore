@@ -1,0 +1,21 @@
+# Build artifacts
+/target/
+
+# Nix
+/result
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary
+*.tmp
+*.bak
+*.orig
