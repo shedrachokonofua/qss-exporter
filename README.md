@@ -1,103 +1,281 @@
-# qss-exporter
+# QNAP QSW-M3216R-8S8T exporter
 
-`qss-exporter` is a read-only Prometheus exporter and sealed-NDJSON
-observation pipeline for the QNAP QSW-M3216R-8S8T. It runs on the monitoring
-host, talks to the switch's QSS REST API v2 over one authenticated HTTPS
-session, caches each collector snapshot, and serves `/metrics`, `/healthz`,
-`/readyz`, and a small status page. Device identity, LLDP topology, and the
-full MAC forwarding table are delivered as bounded schema-v1 observations for
-an OTel filelog receiver.
+Read-only Prometheus metrics and sealed NDJSON observations for a QNAP
+QSW-M3216R-8S8T switch. The exporter runs on a **separate monitoring host** and
+reads the switch's QSS REST API v2 over an authenticated HTTPS session; nothing
+needs to run on the switch. It combines port link, error and speed readings with
+SFP diagnostics, LLDP neighbors, MAC forwarding entries, LACP and environmental
+sensors. Use the port number to correlate a link or error change with SFP
+readings and LLDP topology; neighbor and MAC identities are in observations,
+not per-neighbor metric labels.
 
-## Build and test
+The fixture-backed integration test asserts the following scrape values. These
+are **test data**, not current measurements from a switch:
 
-The repository has no device dependency. Hand-authored fixtures under
-`tests/fixtures/` make normal builds and tests hermetic:
-
-```bash
-cargo build
-cargo test
-cargo clippy --all-targets --all-features -- -D warnings
-cargo fmt --check
+```text
+qss_port_receive_bytes{port="1",kind="rj45"} 6579842870575
+qss_sfp_voltage_volts{port="9"} 3.26
+qss_lldp_neighbor_count 1
 ```
 
-The release profile enables LTO and symbol stripping for the single
-`qss-exporter` binary.
+The [changelog](CHANGELOG.md) records validation against one live
+QSW-M3216R-8S8T: `check` succeeded, port speed was confirmed in Mbps, and a
+scrape covered the available families. This is not a compatibility claim for
+other models or firmware. The validation used insecure TLS; production should
+pin a verified switch certificate. Tx bias and optical power units remain
+unconfirmed and are exported as raw values.
 
-## Configure and run
+## Contents
 
-Start with [`examples/qss-exporter.toml`](examples/qss-exporter.toml), copy it
-to `/etc/qss-exporter/config.toml`, and set the switch URL, instance,
-credential-file paths, TLS certificate, and state/observation directories.
-Systemd deployments should provide `qss-username` and `qss-password` with
-`LoadCredential=` rather than putting secrets in TOML. The pinned CA file can
-be captured by step 2 of [`scripts/capture-fixtures.sh`](scripts/capture-fixtures.sh).
+- [Install and first scrape](#install-and-first-scrape)
+- [Reading the output](#reading-the-output)
+- [Metric catalog](#metric-catalog)
+- [Observations and events](#observations-and-events)
+- [Compatibility and safety](#compatibility-and-safety)
+- [Development and references](#development-and-references)
 
-Run with the default config path:
+## Install and first scrape
 
-```bash
-qss-exporter
+1. Build the default Nix package from this checkout (`nix` with flakes enabled):
+
+   ```bash
+   nix build .#qss-exporter
+   ./result/bin/qss-exporter --version
+   ```
+
+   The flake supports x86_64 and aarch64 Linux and Darwin. CI also produces a
+   static `qss-exporter-linux-amd64` and `SHA256SUMS` for GitLab releases; see
+   [the release pipeline](.gitlab-ci.yml). Install the binary on the monitoring
+   host according to your deployment process.
+
+2. Copy [`examples/qss-exporter.toml`](examples/qss-exporter.toml) to
+   `/etc/qss-exporter/config.toml`. Set `switch.url` to the HTTPS root URL,
+   `switch.instance` to a stable, non-sensitive identifier, and
+   `switch.tls_ca_file` to a locally trusted copy of the switch certificate.
+   Verify its fingerprint out of band before trusting it. The example address
+   is not a device-discovery default. Configure writable state and observation
+   directories and keep the listener on loopback or a specific internal address.
+   The example listens at `127.0.0.1:9343`; wildcard listeners are rejected.
+
+3. Provide an account authorized to read the configured endpoints via the
+   username and password files in the config. Prefer systemd `LoadCredential=`
+   and make the files readable only by the service account; do not put secrets
+   in TOML. Run the exporter as an unprivileged account with read access to the
+   credentials and CA and write access to the configured directories. The
+   service needs network access to the switch and the scraper needs access to
+   the listener. No privileged port is needed for the example listener.
+
+4. Check credentials, connectivity and endpoint parsing before starting the
+   service:
+
+   ```bash
+   qss-exporter check --config /etc/qss-exporter/config.toml
+   ```
+
+   `check` contacts the device but starts no collectors, takes no process lock
+   and writes no observation records. It prints `ok:`, `FAIL:` or `skip:` per
+   check; exit status is 0 for no failures, 1 for failed checks, and 2 for
+   usage errors. Run it with the same credential and directory access as the
+   service. Consult the reported failure before continuing.
+
+5. Start the service, then scrape from the monitoring host:
+
+   ```bash
+   qss-exporter --config /etc/qss-exporter/config.toml
+   # In another terminal:
+   curl --fail http://127.0.0.1:9343/readyz
+   curl --fail http://127.0.0.1:9343/metrics
+   ```
+
+   The default config path is `/etc/qss-exporter/config.toml`. `/healthz` is
+   the liveness endpoint, `/readyz` is 503 until the remote version/login gate
+   succeeds, and `/` is a status page. Collectors run asynchronously, so allow
+   time for their first successful cycles. Prometheus should scrape no more
+   often than every 30 seconds. The renderer reads cached snapshots and never
+   calls the switch on a scrape.
+
+## Reading the output
+
+- `qss_port_link_up`, `qss_port_speed_mbps`, `qss_port_full_duplex` and the
+  raw per-port statistics narrow down link and error symptoms. The four
+  statistics are gauges pending counter/reset calibration; do not assume
+  monotonicity or apply `rate()` to them.
+- SFP temperature and voltage have explicit units; `qss_sfp_tx_bias_raw`,
+  `qss_sfp_tx_power_raw` and `qss_sfp_rx_power_raw` must not be interpreted as
+  mA, mW or dBm without independent calibration. Empty cages produce no series.
+  Cable output describes media, not copper TDR, and FEC output describes
+  negotiation, not corrected or uncorrected error counters.
+- `qss_lldp_neighbor_count` and `qss_mac_table_entries` are bounded numeric
+  summaries. LLDP identities and the full MAC/port/VLAN mapping are in the
+  observation stream. An FDB entry is evidence of a learned MAC, not proof of
+  host ownership.
+- Missing fields and stale domain snapshots are absent, **not zero**. A domain
+  snapshot expires after three collector intervals. Check
+  `qss_exporter_collector_data_age_seconds`, collector outcomes and last
+  success before interpreting a missing series; data age is absent before the
+  first success and remains visible once a snapshot exists.
+
+## Metric catalog
+
+These are exposition names, grouped by source. Presence depends on enabled
+collectors, device fields and freshness; the full
+[`metrics contract`](docs/metrics.md) describes types, labels and absence.
+The histograms `qss_exporter_collector_duration_seconds` and
+`qss_exporter_api_request_duration_seconds` emit the `_bucket`, `_sum` and
+`_count` series listed below.
+
+<details>
+<summary>Switch metrics</summary>
+
+```text
+qss_device_info
+qss_temperature_celsius
+qss_temperature_max_celsius
+qss_fan_rpm
+qss_fan_rpm_min
+qss_fan_rpm_max
+qss_fan_count
+qss_port_receive_bytes
+qss_port_transmit_bytes
+qss_port_receive_errors
+qss_port_fcs_errors
+qss_port_link_up
+qss_port_speed_mbps
+qss_port_full_duplex
+qss_sfp_temperature_celsius
+qss_sfp_voltage_volts
+qss_sfp_tx_bias_raw
+qss_sfp_tx_power_raw
+qss_sfp_rx_power_raw
+qss_port_cable_info
+qss_port_fec_info
+qss_lacp_active_members
+qss_lacp_standby_members
+qss_lacp_aggr_mode
+qss_lldp_neighbor_count
+qss_mac_table_entries
 ```
 
-Or select a config explicitly:
+</details>
 
-```bash
-qss-exporter --config /etc/qss-exporter/config.toml
-qss-exporter --version
+<details>
+<summary>Exporter and optional syslog metrics</summary>
+
+```text
+qss_exporter_build_info
+qss_exporter_collector_runs_total
+qss_exporter_collector_duration_seconds_bucket
+qss_exporter_collector_duration_seconds_sum
+qss_exporter_collector_duration_seconds_count
+qss_exporter_collector_last_success_timestamp_seconds
+qss_exporter_collector_consecutive_failures
+qss_exporter_collector_data_age_seconds
+qss_exporter_observations_total
+qss_exporter_observations_capped_total
+qss_exporter_observation_file_bytes
+qss_exporter_observation_records_written_total
+qss_exporter_observation_last_write_timestamp_seconds
+qss_exporter_observation_rotations_total
+qss_exporter_observation_sealed_files
+qss_exporter_observation_sealed_bytes
+qss_exporter_observation_oldest_sealed_age_seconds
+qss_exporter_observation_emergency_deletions_total
+qss_exporter_observation_data_loss_records_total
+qss_exporter_observation_staging_quarantined_total
+qss_exporter_observation_write_failures_total
+qss_exporter_observation_last_seal_timestamp_seconds
+qss_exporter_observation_staging_files
+qss_exporter_state_store_failures_total
+qss_exporter_session_logged_in
+qss_exporter_logins_total
+qss_exporter_relogins_total
+qss_exporter_api_requests_total
+qss_exporter_api_request_duration_seconds_bucket
+qss_exporter_api_request_duration_seconds_sum
+qss_exporter_api_request_duration_seconds_count
+qss_exporter_inflight_requests
+qss_syslog_entries_read_total
+qss_syslog_entries_emitted_total
+qss_syslog_rotations_detected_total
 ```
 
-Startup validates configuration and credentials, acquires the state lock,
-binds the listener, performs the QSS v2/version/login/readiness gate, and only
-then starts collectors. `/readyz` is 503 until that remote gate succeeds.
-Shutdown exits the QSS session best-effort and drains observations within the
-configured timeout.
+Syslog is disabled by default and writes to its own directory, separate from
+the observation stream.
 
-## Check mode
+</details>
 
-`check` is read-only with respect to the switch and does not start collectors,
-acquire the process lock, or write observation records. It does contact the
-configured device and reports one `ok:`, `FAIL:`, or `skip:` line per check:
+## Observations and events
 
-```bash
-qss-exporter check --config /etc/qss-exporter/config.toml
+Schema-v1 UTF-8 NDJSON carries the identity-bearing data that should not become
+high-cardinality metric labels. Implemented record kinds are `device`,
+`topology`, `fdb_entry`, `event`, and the `snapshot_complete` control record.
+The corresponding sources are `qss_switch`, `qss_lldp`, `qss_fdb` and
+`qss_exporter`; optional syslog uses `qss_syslog` in its separate stream.
+
+Implemented transition and delivery event names are:
+
+```text
+device_identity_changed
+lldp_neighbor_appeared
+lldp_neighbor_changed
+lldp_neighbor_disappeared
+fdb_entry_appeared
+fdb_entry_moved
+fdb_entry_disappeared
+telemetry_blind_spot_started
+telemetry_blind_spot_resolved
+observation_delivery_gap
+observation_cap_exceeded
 ```
 
-The command exits 0 only when no check fails, 1 for failed checks, and 2 for
-usage errors. Running it against the example without credential files or a
-reachable switch is expected to produce actionable `FAIL:` lines and no
-`.ndjson` output.
+Transitions require complete current and previous snapshots; partial snapshots
+do not advance the baseline. Three consecutive collector failures start a
+blind-spot event, resolved on a later success. LLDP and FDB are capped at 16
+and 4096 entries respectively, with an explicit cap event. State advances
+after a file seals; delivery is at-least-once, so consumers should deduplicate
+using `observation_id`. The control record's `source_revision` is reserved and
+currently null. See the [observation contract](docs/observations.md) for IDs,
+partial snapshots, recovery, retention bounds and gap events, and the
+[OTel receiver contract](docs/otel-contract.md) for file collection.
 
-## Documentation
+## Compatibility and safety
 
-* [`docs/metrics.md`](docs/metrics.md) — complete metric names, types, labels,
-  endpoints, and freshness/absence rules
-* [`docs/observations.md`](docs/observations.md) — NDJSON schema v1, IDs,
-  transitions, caps, sealing, and delivery recovery
-* [`docs/calibration.md`](docs/calibration.md) — evidence-backed flips for
-  counters, units, speed, guessed schemas, and authentication
-* [`docs/fixture-capture.md`](docs/fixture-capture.md) — live fixture capture
-  and calibration evidence map
-* [`docs/otel-contract.md`](docs/otel-contract.md) — OTel filelog receiver and
-  persistent-cursor reference
-* [`REQUIREMENTS.md`](REQUIREMENTS.md) — product and security requirements
+The exporter reads QSS endpoints and logs out best-effort on shutdown; it does
+not configure the switch. Endpoint access must be granted to the configured
+account. No ARP or uptime collector is shipped, and there is no direct Loki
+client. A successful check on one firmware does not establish compatibility
+with another: incompatible response shapes can fail a collector. See the
+[calibration guide](docs/calibration.md) for unresolved counter, unit and
+authentication evidence; some older candidate schema notes there predate the
+live fixes described in the changelog.
 
-## Live-device validation
+Metrics avoid MAC, IP, serial, VLAN and neighbor-identity labels, but device-info
+labels contain sanitized, bounded hostname/model metadata. Observation files
+can contain MAC addresses, VLANs, serials and LLDP identities; optional syslog
+can contain sensitive messages. Restrict access, retention and downstream
+collection accordingly. Do not commit credentials, JWTs or unsanitized
+captures. `tls_insecure` and `insecure_http` are explicit risk options for
+testing, not production defaults.
 
-Originally developed device-blind, the exporter has now been validated against a
-live QNAP QSW-M3216R-8S8T (QSS REST API v2 over HTTPS). `qss-exporter check`
-exits 0 — every endpoint authenticates, reads, and parses — and a live
-`/metrics` scrape renders every family with real values (MAC FDB, per-port
-speed/duplex, SFP DDM, LACP, LLDP, sensors). Fixtures and DTOs were corrected to
-the verified wire shapes; see `CHANGELOG.md` for the specific fixes. Remaining
-deployment-side items: pin the switch CA (`tls_insecure` is only for the
-validation run) and confirm the `_raw` DDM unit scales in `docs/calibration.md`.
+## Development and references
 
-## Scope boundary (§18)
+Fixture-based development requires no live device. In the checkout's Nix
+development shell:
 
-The v1 service is read-only and emits Prometheus metrics plus OTel-compatible
-NDJSON; it does not mutate the switch, expose an ARP/uptime collector before a
-capture proves those endpoints, or ship a direct Loki client, and optional
-syslog delivery is off by default.
+```bash
+nix develop -c cargo build
+nix develop -c cargo test
+nix develop -c cargo clippy --all-targets --all-features -- -D warnings
+nix develop -c cargo fmt --check
+```
+
+- [Metrics](docs/metrics.md) - names, types, labels and freshness
+- [Observations](docs/observations.md) - schema, transitions and delivery
+- [Calibration](docs/calibration.md) - evidence needed for unit and counter changes
+- [Fixture capture](docs/fixture-capture.md) - private capture and sanitization
+- [OTel contract](docs/otel-contract.md) - filelog and persistent cursor
+- [Requirements](REQUIREMENTS.md) and [changelog](CHANGELOG.md)
 
 ## License
 
-MIT OR Apache-2.0
+[MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE).
