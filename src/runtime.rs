@@ -239,13 +239,10 @@ impl Runtime {
         }
         drop(collector_ctx);
 
-        let _ = sd_notify::notify(
-            false,
-            &[
-                sd_notify::NotifyState::Ready,
-                sd_notify::NotifyState::Status("running"),
-            ],
-        );
+        let _ = sd_notify::notify(&[
+            sd_notify::NotifyState::Ready,
+            sd_notify::NotifyState::Status("running"),
+        ]);
 
         let shutdown_timeout = config.server.shutdown_timeout;
         let supervisor = tokio::spawn(supervise(
@@ -354,14 +351,14 @@ async fn supervise(
                 }
             } => {
                 if watchdog_live(collectors_alive, actor_alive, http_alive) {
-                    let _ = sd_notify::notify(false, &[sd_notify::NotifyState::Watchdog]);
+                    let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
                 }
             }
         }
     }
 
     info!("graceful shutdown initiated");
-    let _ = sd_notify::notify(false, &[sd_notify::NotifyState::Stopping]);
+    let _ = sd_notify::notify(&[sd_notify::NotifyState::Stopping]);
     ready.store(false, Ordering::Relaxed);
     let deadline = tokio::time::Instant::now() + shutdown_timeout;
 
@@ -458,7 +455,7 @@ async fn run_collector(
         }
         let started_at = ctx.now();
         let meta = SnapshotMeta {
-            snapshot_id: ulid::Ulid::from_datetime(started_at.into()),
+            snapshot_id: ulid::Ulid::from_datetime(crate::clock::system_time(started_at)),
             collector: name,
             source_type: collector.source_type().unwrap_or("qss_switch"),
             source_instance: ctx.instance.clone(),
@@ -488,7 +485,7 @@ async fn run_collector(
                 ctx.self_metrics
                     .collector_last_success
                     .get_or_create(&crate::outputs::prometheus::CollectorLabels { collector: name })
-                    .set(started_at.timestamp());
+                    .set(crate::clock::unix_seconds(started_at));
                 ctx.self_metrics
                     .collector_consecutive_failures
                     .get_or_create(&crate::outputs::prometheus::CollectorLabels { collector: name })
@@ -585,7 +582,7 @@ async fn emit_blind_spot_event(
         return;
     };
     let now = ctx.now();
-    let snapshot_id = ulid::Ulid::from_datetime(now.into());
+    let snapshot_id = ulid::Ulid::from_datetime(crate::clock::system_time(now));
     let mut attributes = serde_json::Map::new();
     attributes.insert("collector".to_string(), serde_json::json!(collector));
     attributes.insert("error_class".to_string(), serde_json::json!(error_class));
@@ -639,7 +636,7 @@ mod tests {
     };
     use crate::domain::snapshot::SnapshotMeta;
     use async_trait::async_trait;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use std::path::PathBuf;
     use std::sync::atomic::AtomicUsize;
     use tempfile::TempDir;
@@ -658,7 +655,7 @@ mod tests {
             Ok(Payload {
                 bytes: b"{}".to_vec(),
                 endpoint: ep.name,
-                started_at: Utc::now(),
+                started_at: Timestamp::now(),
                 duration: Duration::ZERO,
             })
         }
@@ -704,7 +701,7 @@ mod tests {
             Ok(Payload {
                 bytes,
                 endpoint: ep.name,
-                started_at: Utc::now(),
+                started_at: Timestamp::now(),
                 duration: Duration::ZERO,
             })
         }
@@ -929,11 +926,11 @@ mod tests {
     fn failed_control_requires_every_cycle_and_unsent_snapshot() {
         let submitted = Arc::new(AtomicBool::new(false));
         let meta = SnapshotMeta {
-            snapshot_id: ulid::Ulid::new(),
+            snapshot_id: ulid::Ulid::generate(),
             collector: "test",
             source_type: "qss_switch",
             source_instance: Arc::from("test"),
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             submitted: submitted.clone(),
             status: SnapshotStatus::Complete,
             error_class: None,

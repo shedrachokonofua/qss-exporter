@@ -390,7 +390,7 @@ pub fn enforce_cap(
     collector: &'static str,
     metrics: &SelfMetrics,
     meta: &SnapshotMeta,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) {
     if records.len() <= cap {
         return;
@@ -452,7 +452,7 @@ pub struct CollectorCtx {
 }
 
 impl CollectorCtx {
-    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    pub fn now(&self) -> jiff::Timestamp {
         self.clock.now()
     }
 
@@ -544,7 +544,7 @@ mod tests {
     }
 
     fn record(observation_id: &str) -> ObservationRecord {
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         ObservationRecord {
             timestamp: now,
             schema_version: 1,

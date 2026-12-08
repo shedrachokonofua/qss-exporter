@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use reqwest::redirect::Policy;
 use reqwest::{Certificate, Client, ClientBuilder};
 use serde::Deserialize;
@@ -86,19 +86,18 @@ impl ProductionClient {
         let mut builder = ClientBuilder::new()
             .timeout(config.request_timeout)
             .redirect(Policy::none())
-            .http1_only();
+            .http1_only()
+            .tls_certs_only([]);
 
         if config.url.starts_with("https://") {
             if config.tls_insecure {
                 warn!("tls_insecure = true: accepting any TLS certificate (accepted risk)");
-                builder = builder.danger_accept_invalid_certs(true);
+                builder = builder.tls_danger_accept_invalid_certs(true);
             } else if !config.tls_ca_file.as_os_str().is_empty() {
                 let pem =
                     std::fs::read(&config.tls_ca_file).map_err(|e| ApiError::Io(e.to_string()))?;
                 let cert = Certificate::from_pem(&pem).map_err(|e| ApiError::Io(e.to_string()))?;
-                builder = builder
-                    .add_root_certificate(cert)
-                    .tls_built_in_root_certs(false);
+                builder = builder.tls_certs_only([cert]);
             }
         }
 
@@ -126,7 +125,7 @@ impl ProductionClient {
         ep: &'static Endpoint,
         token: Option<Arc<str>>,
     ) -> Result<Payload, ApiError> {
-        let started_at = Utc::now();
+        let started_at = Timestamp::now();
         let start = Instant::now();
 
         let result = self.inner_do_get(ep, token).await;
@@ -212,7 +211,7 @@ impl ProductionClient {
         Ok(Payload {
             bytes: body,
             endpoint: ep.name,
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             duration: Duration::ZERO,
         })
     }

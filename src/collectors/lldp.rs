@@ -185,11 +185,7 @@ impl LldpCollector {
         )
     }
 }
-fn topology(
-    meta: &SnapshotMeta,
-    now: chrono::DateTime<chrono::Utc>,
-    n: &Neighbor,
-) -> ObservationRecord {
+fn topology(meta: &SnapshotMeta, now: jiff::Timestamp, n: &Neighbor) -> ObservationRecord {
     let key = n.identity();
     let content = n.content();
     let mut attrs = Map::new();
@@ -239,7 +235,7 @@ fn topology(
 }
 fn event(
     meta: &SnapshotMeta,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     name: &'static str,
     key: &str,
     n: Option<&Neighbor>,
@@ -429,7 +425,7 @@ mod tests {
     fn partial_snapshot_skips_transition_baseline() {
         let previous = PrevState {
             snapshot_id: "snapshot".to_string(),
-            completed_at: chrono::Utc::now(),
+            completed_at: jiff::Timestamp::now(),
             status: SnapshotStatus::Complete,
             data: LldpState(BTreeMap::from([(
                 "1|chassis|port".to_string(),

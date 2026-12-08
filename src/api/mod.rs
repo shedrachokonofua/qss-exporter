@@ -1,7 +1,7 @@
 //! API client abstraction.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::time::Duration;
 
 pub mod client;
@@ -19,7 +19,7 @@ use crate::error::ErrorClass;
 pub struct Payload {
     pub bytes: Vec<u8>,
     pub endpoint: &'static str,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub duration: Duration,
 }
 

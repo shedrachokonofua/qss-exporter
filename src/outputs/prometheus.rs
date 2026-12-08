@@ -124,6 +124,23 @@ fn duration_histogram() -> Histogram {
     Histogram::new(vec![0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0])
 }
 
+// Keep HELP/TYPE descriptors for empty families, as emitted before 0.26.
+#[derive(Debug)]
+struct EmitEmpty<M>(M);
+
+impl<M: EncodeMetric> EncodeMetric for EmitEmpty<M> {
+    fn encode(
+        &self,
+        encoder: prometheus_client::encoding::MetricEncoder<'_>,
+    ) -> Result<(), std::fmt::Error> {
+        self.0.encode(encoder)
+    }
+
+    fn metric_type(&self) -> prometheus_client::metrics::MetricType {
+        self.0.metric_type()
+    }
+}
+
 impl SelfMetrics {
     /// Registers all self-metrics in the given registry and returns the handle.
     pub fn new(registry: &mut Registry) -> Self {
@@ -131,14 +148,14 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_build_info",
             "Exporter build version metadata",
-            build_info.clone(),
+            EmitEmpty(build_info.clone()),
         );
 
         let collector_runs = Family::<CollectorRunLabels, Counter>::default();
         registry.register(
             "qss_exporter_collector_runs",
             "Cumulative runs of exporter collectors by outcome",
-            collector_runs.clone(),
+            EmitEmpty(collector_runs.clone()),
         );
 
         let collector_duration =
@@ -146,28 +163,28 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_collector_duration_seconds",
             "Histogram of collector execution durations in seconds",
-            collector_duration.clone(),
+            EmitEmpty(collector_duration.clone()),
         );
 
         let collector_last_success = Family::<CollectorLabels, Gauge>::default();
         registry.register(
             "qss_exporter_collector_last_success_timestamp_seconds",
             "Epoch timestamp of the last successful run of each collector",
-            collector_last_success.clone(),
+            EmitEmpty(collector_last_success.clone()),
         );
 
         let collector_consecutive_failures = Family::<CollectorLabels, Gauge>::default();
         registry.register(
             "qss_exporter_collector_consecutive_failures",
             "Current consecutive execution failures of each collector",
-            collector_consecutive_failures.clone(),
+            EmitEmpty(collector_consecutive_failures.clone()),
         );
 
         let observations = Family::<ObservationLabels, Counter>::default();
         registry.register(
             "qss_exporter_observations",
             "Total observation events logged by collector, kind, and result",
-            observations.clone(),
+            EmitEmpty(observations.clone()),
         );
 
         let observation_file_bytes = Gauge::default();
@@ -181,7 +198,7 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_observation_records_written",
             "Total observation records successfully written by kind and result",
-            observation_records_written.clone(),
+            EmitEmpty(observation_records_written.clone()),
         );
 
         let observation_last_write = Gauge::default();
@@ -195,7 +212,7 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_observation_rotations",
             "Total runs of file rotation / sealing by result",
-            observation_rotations.clone(),
+            EmitEmpty(observation_rotations.clone()),
         );
 
         let observation_sealed_files = Gauge::default();
@@ -265,7 +282,7 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_state_store_failures",
             "Total failures persisting collector baseline state to disk",
-            state_store_failures.clone(),
+            EmitEmpty(state_store_failures.clone()),
         );
 
         let session_logged_in = Gauge::default();
@@ -279,7 +296,7 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_logins",
             "Total QSS API login attempts by outcome",
-            logins.clone(),
+            EmitEmpty(logins.clone()),
         );
 
         let relogins = Counter::default();
@@ -293,7 +310,7 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_api_requests",
             "Total QSS API requests by endpoint and outcome",
-            api_requests.clone(),
+            EmitEmpty(api_requests.clone()),
         );
 
         let api_request_duration =
@@ -315,7 +332,7 @@ impl SelfMetrics {
         registry.register(
             "qss_exporter_observations_capped",
             "Total observation records dropped by collector cap",
-            observations_capped.clone(),
+            EmitEmpty(observations_capped.clone()),
         );
 
         let metrics = SelfMetrics {

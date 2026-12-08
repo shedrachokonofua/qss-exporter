@@ -241,7 +241,7 @@ mod tests {
         CollectorCtx {
             client,
             config,
-            clock: Arc::new(FakeClock::new(chrono::Utc::now())),
+            clock: Arc::new(FakeClock::new(jiff::Timestamp::now())),
             observations: None,
             state: Arc::new(StateStore::new(state_dir.to_path_buf())),
             self_metrics: SelfMetrics::new(&mut registry),
@@ -249,9 +249,9 @@ mod tests {
         }
     }
 
-    fn meta(now: chrono::DateTime<chrono::Utc>) -> SnapshotMeta {
+    fn meta(now: jiff::Timestamp) -> SnapshotMeta {
         SnapshotMeta {
-            snapshot_id: ulid::Ulid::new(),
+            snapshot_id: ulid::Ulid::generate(),
             collector: "port_status",
             source_type: "qss_switch",
             source_instance: Arc::from("switch"),

@@ -1,7 +1,7 @@
 //! Snapshot metadata types for collector runs.
 
 use crate::error::ErrorClass;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use ulid::Ulid;
@@ -13,7 +13,7 @@ pub struct SnapshotMeta {
     pub collector: &'static str,
     pub source_type: &'static str,
     pub source_instance: Arc<str>,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub submitted: Arc<AtomicBool>,
     pub status: SnapshotStatus,
     pub error_class: Option<ErrorClass>,

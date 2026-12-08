@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::api::endpoints::Endpoint;
 use crate::api::{ApiClient, ApiError, Payload};
@@ -72,7 +72,7 @@ impl ApiClient for FixtureClient {
     }
 
     async fn get(&self, ep: &'static Endpoint) -> Result<Payload, ApiError> {
-        let started_at = Utc::now();
+        let started_at = Timestamp::now();
         let start = Instant::now();
 
         // 1. Apply optional delay.

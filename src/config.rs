@@ -52,7 +52,7 @@ impl Config {
 pub struct ServerConfig {
     #[serde(default = "default_listen")]
     pub listen: SocketAddr,
-    #[serde(default = "default_shutdown_timeout", with = "humantime_serde")]
+    #[serde(default = "default_shutdown_timeout", with = "awhile::serde")]
     pub shutdown_timeout: Duration,
 }
 
@@ -86,11 +86,11 @@ pub struct SwitchConfig {
     pub tls_insecure: bool,
     #[serde(default)]
     pub insecure_http: bool,
-    #[serde(default = "default_request_timeout", with = "humantime_serde")]
+    #[serde(default = "default_request_timeout", with = "awhile::serde")]
     pub request_timeout: Duration,
     #[serde(default = "default_max_in_flight")]
     pub max_in_flight: usize,
-    #[serde(default = "default_min_request_spacing", with = "humantime_serde")]
+    #[serde(default = "default_min_request_spacing", with = "awhile::serde")]
     pub min_request_spacing: Duration,
     pub state_directory: PathBuf,
 }
@@ -120,9 +120,9 @@ pub struct ObservationsConfig {
     pub sealed_suffix: String,
     #[serde(default = "default_max_records_per_file")]
     pub max_records_per_file: usize,
-    #[serde(default = "default_max_open_duration", with = "humantime_serde")]
+    #[serde(default = "default_max_open_duration", with = "awhile::serde")]
     pub max_open_duration: Duration,
-    #[serde(default = "default_emergency_max_age", with = "humantime_serde")]
+    #[serde(default = "default_emergency_max_age", with = "awhile::serde")]
     pub emergency_max_age: Duration,
     #[serde(default = "default_emergency_max_bytes")]
     pub emergency_max_bytes: u64,
@@ -175,9 +175,9 @@ pub struct CollectorsConfig {
 pub struct CollectorConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "awhile::serde")]
     pub interval: Duration,
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "awhile::serde")]
     pub timeout: Duration,
 }
 
@@ -196,9 +196,9 @@ impl Default for CollectorConfig {
 pub struct SyslogCollectorConfig {
     #[serde(default = "default_false")]
     pub enabled: bool,
-    #[serde(default = "default_syslog_interval", with = "humantime_serde")]
+    #[serde(default = "default_syslog_interval", with = "awhile::serde")]
     pub interval: Duration,
-    #[serde(default, with = "humantime_serde")]
+    #[serde(default, with = "awhile::serde")]
     pub timeout: Duration,
     #[serde(default)]
     pub directory: PathBuf,
@@ -698,6 +698,25 @@ max_records_per_file = 5000
     fn minimal_config_valid() {
         let (_, config) = write_config(&minimal_config_text());
         validate_config(&config).expect("minimal config should be valid");
+    }
+
+    #[test]
+    fn duration_config_accepts_humantime_units_and_precision() {
+        for (input, expected) in [
+            ("1M", Duration::from_secs(2_630_016)),
+            (
+                "1h 2min 3s 456ms 789us 12ns",
+                Duration::new(3_723, 456_789_012),
+            ),
+            ("250ms", Duration::from_millis(250)),
+        ] {
+            let config: ServerConfig =
+                toml::from_str(&format!("shutdown_timeout = \"{input}\"")).unwrap();
+            assert_eq!(config.shutdown_timeout, expected);
+            let encoded = toml::to_string(&config).unwrap();
+            let roundtrip: ServerConfig = toml::from_str(&encoded).unwrap();
+            assert_eq!(roundtrip.shutdown_timeout, expected);
+        }
     }
 
     #[test]

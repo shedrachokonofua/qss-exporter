@@ -12,7 +12,7 @@ use crate::outputs::observations::WriteError;
 use crate::outputs::prometheus::{
     ObservationLabels, ObservationWriteLabels, RotationLabels, SelfMetrics,
 };
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
@@ -23,7 +23,7 @@ use tracing::{error, warn};
 pub struct WriteRequest {
     pub meta: SnapshotMeta,
     pub records: Vec<ObservationRecord>,
-    pub completed_at: DateTime<Utc>,
+    pub completed_at: Timestamp,
     pub reply: oneshot::Sender<Result<(), WriteError>>,
 }
 
@@ -31,8 +31,8 @@ pub struct WriteRequest {
 struct BoundsDeletions {
     deleted_files: u64,
     lost_records: u64,
-    oldest_time: Option<DateTime<Utc>>,
-    newest_time: Option<DateTime<Utc>>,
+    oldest_time: Option<Timestamp>,
+    newest_time: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone)]
@@ -188,7 +188,7 @@ async fn initialize_directory(
 #[allow(clippy::too_many_arguments)]
 async fn write_snapshot_files(
     meta: &SnapshotMeta,
-    completed_at: DateTime<Utc>,
+    completed_at: Timestamp,
     records: &[ObservationRecord],
     directory: &Path,
     staging_suffix: &str,
@@ -201,7 +201,7 @@ async fn write_snapshot_files(
     } else {
         records.chunks(max_records_per_file.max(1)).collect()
     };
-    let unix_millis = meta.started_at.timestamp_millis();
+    let unix_millis = crate::clock::unix_millis(meta.started_at);
     let mut staging_paths = Vec::with_capacity(chunks.len());
     let mut sealed_paths = Vec::with_capacity(chunks.len());
     let mut buffer = Vec::with_capacity(8192);
@@ -282,8 +282,12 @@ async fn write_snapshot_files(
         .observation_rotations
         .get_or_create(&RotationLabels { result: "ok" })
         .inc_by(chunks_count);
-    metrics.observation_last_write.set(completed_at.timestamp());
-    metrics.observation_last_seal.set(completed_at.timestamp());
+    metrics
+        .observation_last_write
+        .set(crate::clock::unix_seconds(completed_at));
+    metrics
+        .observation_last_seal
+        .set(crate::clock::unix_seconds(completed_at));
     metrics.observation_file_bytes.set(last_file_bytes as i64);
     for record in records {
         metrics
@@ -336,7 +340,7 @@ async fn open_staging(path: &Path) -> Result<tokio::fs::File, WriteError> {
 fn encode_control_line(
     buffer: &mut Vec<u8>,
     meta: &SnapshotMeta,
-    completed_at: DateTime<Utc>,
+    completed_at: Timestamp,
     record_count: usize,
 ) -> Result<(), WriteError> {
     let status = match meta.status {
@@ -354,7 +358,7 @@ fn encode_control_line(
         &content_key,
     );
     let payload = serde_json::json!({
-        "timestamp": completed_at.to_rfc3339_opts(SecondsFormat::Millis, true),
+        "timestamp": crate::clock::format_millis(completed_at),
         "schema_version": 1,
         "observation_id": observation_id,
         "kind": "snapshot_complete",
@@ -362,8 +366,8 @@ fn encode_control_line(
         "source_instance": meta.source_instance.as_ref(),
         "source_type": meta.source_type,
         "collector": meta.collector,
-        "started_at": meta.started_at.to_rfc3339_opts(SecondsFormat::Millis, true),
-        "completed_at": completed_at.to_rfc3339_opts(SecondsFormat::Millis, true),
+        "started_at": crate::clock::format_millis(meta.started_at),
+        "completed_at": crate::clock::format_millis(completed_at),
         "status": status,
         "record_count": record_count,
         "error_class": meta.error_class.map(|class| class.as_str()),
@@ -394,13 +398,13 @@ fn gap_record(meta: &SnapshotMeta, gap: BoundsDeletions) -> ObservationRecord {
     if let Some(time) = gap.oldest_time {
         attributes.insert(
             "from".to_string(),
-            serde_json::json!(time.to_rfc3339_opts(SecondsFormat::Millis, true)),
+            serde_json::json!(crate::clock::format_millis(time)),
         );
     }
     if let Some(time) = gap.newest_time {
         attributes.insert(
             "to".to_string(),
-            serde_json::json!(time.to_rfc3339_opts(SecondsFormat::Millis, true)),
+            serde_json::json!(crate::clock::format_millis(time)),
         );
     }
     ObservationRecord {
@@ -475,7 +479,7 @@ async fn enforce_emergency_bounds(
             continue;
         }
         total = total.saturating_sub(file.bytes);
-        let modified: DateTime<Utc> = file.modified.into();
+        let modified = crate::clock::from_system_time(file.modified);
         deleted.deleted_files += 1;
         deleted.lost_records += lost;
         deleted.oldest_time = Some(
@@ -567,7 +571,7 @@ async fn cleanup_snapshot_staging(directory: &Path, meta: &SnapshotMeta, suffix:
     let prefix = format!(
         "{}-{}-{}-",
         meta.source_instance,
-        meta.started_at.timestamp_millis(),
+        crate::clock::unix_millis(meta.started_at),
         meta.snapshot_id
     );
     let Ok(mut entries) = tokio::fs::read_dir(directory).await else {
@@ -628,7 +632,7 @@ mod tests {
     use crate::domain::snapshot::{SnapshotMeta, SnapshotStatus};
     use crate::outputs::observations::DeliveryHandle;
     use crate::outputs::prometheus::SelfMetrics;
-    use chrono::Utc;
+    use jiff::Timestamp;
     use prometheus_client::registry::Registry;
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
@@ -636,9 +640,9 @@ mod tests {
     use tokio::sync::mpsc;
 
     fn meta() -> SnapshotMeta {
-        let now = Utc::now();
+        let now = Timestamp::now();
         SnapshotMeta {
-            snapshot_id: ulid::Ulid::from_datetime(now.into()),
+            snapshot_id: ulid::Ulid::from_datetime(crate::clock::system_time(now)),
             collector: "test",
             source_type: "qss_switch",
             source_instance: Arc::from("test-switch"),

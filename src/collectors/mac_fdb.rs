@@ -180,11 +180,7 @@ pub(crate) fn parse_fdb(bytes: &[u8]) -> Result<(Vec<FdbEntry>, bool), String> {
     let rows: Vec<Value> = super::parse_endpoint(bytes)?;
     Ok(parse_rows(&rows))
 }
-fn observation(
-    meta: &SnapshotMeta,
-    now: chrono::DateTime<chrono::Utc>,
-    entry: &FdbEntry,
-) -> ObservationRecord {
+fn observation(meta: &SnapshotMeta, now: jiff::Timestamp, entry: &FdbEntry) -> ObservationRecord {
     let key = entry.identity();
     let mut attrs = Map::new();
     if let Some(v) = entry.vlan {
@@ -224,7 +220,7 @@ fn observation(
 }
 fn event(
     meta: &SnapshotMeta,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     name: &'static str,
     key: &str,
     entry: Option<&FdbEntry>,
@@ -267,7 +263,7 @@ fn event(
 }
 fn moved_event(
     meta: &SnapshotMeta,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     key: &str,
     previous: &FdbEntryState,
     current: &FdbEntry,
@@ -441,7 +437,7 @@ mod tests {
         CollectorCtx {
             client,
             config,
-            clock: Arc::new(FakeClock::new(chrono::Utc::now())),
+            clock: Arc::new(FakeClock::new(jiff::Timestamp::now())),
             observations,
             state: Arc::new(StateStore::new(state_dir.to_path_buf())),
             self_metrics: SelfMetrics::new(&mut registry),
@@ -449,9 +445,9 @@ mod tests {
         }
     }
 
-    fn meta(now: chrono::DateTime<chrono::Utc>) -> SnapshotMeta {
+    fn meta(now: jiff::Timestamp) -> SnapshotMeta {
         SnapshotMeta {
-            snapshot_id: ulid::Ulid::new(),
+            snapshot_id: ulid::Ulid::generate(),
             collector: "mac_fdb",
             source_type: SOURCE_TYPE,
             source_instance: Arc::from("switch"),
@@ -490,7 +486,7 @@ mod tests {
     fn partial_snapshot_skips_transition_baseline() {
         let previous = PrevState {
             snapshot_id: "snapshot".to_string(),
-            completed_at: chrono::Utc::now(),
+            completed_at: jiff::Timestamp::now(),
             status: SnapshotStatus::Complete,
             data: FdbState(BTreeMap::from([(
                 "aa:bb:cc:dd:ee:ff|1".to_string(),

@@ -1,13 +1,13 @@
 //! Domain representation of QSS observation records (schema v1).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::sync::Arc;
 
 /// Structured representation of an individual observation event.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ObservationRecord {
     #[serde(serialize_with = "ser_millis")]
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub schema_version: u32,
     pub observation_id: String,
     pub snapshot_id: String,
@@ -31,24 +31,24 @@ pub struct ObservationRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
     #[serde(serialize_with = "ser_millis")]
-    pub valid_from: DateTime<Utc>,
+    pub valid_from: Timestamp,
     #[serde(
         skip_serializing_if = "Option::is_none",
         serialize_with = "ser_millis_opt"
     )]
-    pub valid_until: Option<DateTime<Utc>>,
+    pub valid_until: Option<Timestamp>,
     pub confidence: String,
     pub attributes: serde_json::Map<String, serde_json::Value>,
 }
 
-fn ser_millis<S>(timestamp: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
+fn ser_millis<S>(timestamp: &Timestamp, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
-    serializer.serialize_str(&timestamp.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    serializer.serialize_str(&crate::clock::format_millis(timestamp))
 }
 
-fn ser_millis_opt<S>(timestamp: &Option<DateTime<Utc>>, serializer: S) -> Result<S::Ok, S::Error>
+fn ser_millis_opt<S>(timestamp: &Option<Timestamp>, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
@@ -62,9 +62,8 @@ where
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn record_with(timestamp: DateTime<Utc>) -> ObservationRecord {
+    fn record_with(timestamp: Timestamp) -> ObservationRecord {
         ObservationRecord {
             timestamp,
             schema_version: 1,
@@ -89,7 +88,7 @@ mod tests {
     }
 
     fn golden_record() -> ObservationRecord {
-        let timestamp = Utc.timestamp_opt(1_752_278_483, 456_000_000).unwrap();
+        let timestamp = Timestamp::new(1_752_278_483, 456_000_000).unwrap();
         let mut attributes = serde_json::Map::new();
         attributes.insert("lease_seconds".to_string(), serde_json::json!(43200));
         attributes.insert("origin".to_string(), serde_json::json!("dynamic"));
@@ -110,7 +109,7 @@ mod tests {
             pool: Some("LAN".to_string()),
             state: Some("active".to_string()),
             valid_from: timestamp,
-            valid_until: Some(Utc.timestamp_opt(1_752_321_683, 456_000_000).unwrap()),
+            valid_until: Some(Timestamp::new(1_752_321_683, 456_000_000).unwrap()),
             confidence: "authoritative".to_string(),
             attributes,
         }
@@ -125,14 +124,14 @@ mod tests {
 
     #[test]
     fn timestamps_use_fixed_millisecond_precision() {
-        let nanos = Utc.timestamp_opt(1_752_278_483, 456_789_123).unwrap();
+        let nanos = Timestamp::new(1_752_278_483, 456_789_123).unwrap();
         let json = serde_json::to_string(&record_with(nanos)).unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(value["timestamp"], "2025-07-12T00:01:23.456Z");
         assert_eq!(value["valid_from"], "2025-07-12T00:01:23.456Z");
         assert_eq!(value["valid_until"], "2025-07-12T00:01:23.456Z");
 
-        let whole = Utc.timestamp_opt(1_752_278_483, 0).unwrap();
+        let whole = Timestamp::new(1_752_278_483, 0).unwrap();
         let json = serde_json::to_string(&record_with(whole)).unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(value["timestamp"], "2025-07-12T00:01:23.000Z");
@@ -140,7 +139,7 @@ mod tests {
 
     #[test]
     fn optional_fields_are_omitted() {
-        let timestamp = Utc.timestamp_opt(0, 0).unwrap();
+        let timestamp = Timestamp::new(0, 0).unwrap();
         let json = serde_json::to_value(record_with(timestamp)).unwrap();
         assert!(json.get("event").is_none());
         assert!(json.get("ip_address").is_none());

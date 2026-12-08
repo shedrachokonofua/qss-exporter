@@ -247,7 +247,7 @@ mod tests {
         CollectorCtx {
             client,
             config,
-            clock: Arc::new(FakeClock::new(chrono::Utc::now())),
+            clock: Arc::new(FakeClock::new(jiff::Timestamp::now())),
             observations: None,
             state: Arc::new(StateStore::new(state_dir.to_path_buf())),
             self_metrics: SelfMetrics::new(&mut registry),
@@ -255,9 +255,9 @@ mod tests {
         }
     }
 
-    fn meta(now: chrono::DateTime<chrono::Utc>) -> SnapshotMeta {
+    fn meta(now: jiff::Timestamp) -> SnapshotMeta {
         SnapshotMeta {
-            snapshot_id: ulid::Ulid::new(),
+            snapshot_id: ulid::Ulid::generate(),
             collector: "lacp",
             source_type: "qss_switch",
             source_instance: Arc::from("switch"),
@@ -341,7 +341,7 @@ mod tests {
         };
         let (collector, _, _) = LacpCollector::new(Duration::from_secs(30), Duration::from_secs(5));
         let meta = SnapshotMeta {
-            snapshot_id: ulid::Ulid::new(),
+            snapshot_id: ulid::Ulid::generate(),
             collector: "lacp",
             source_type: "qss_switch",
             source_instance: Arc::from("switch"),

@@ -181,7 +181,7 @@ enabled = false
         client: Arc<dyn ApiClient>,
         fixture: Arc<FixtureClient>,
     ) -> TestRuntime {
-        let clock = Arc::new(FakeClock::new(chrono::Utc::now()));
+        let clock = Arc::new(FakeClock::new(jiff::Timestamp::now()));
         let mut registry = Registry::default();
         let self_metrics = SelfMetrics::new(&mut registry);
         let state = Arc::new(StateStore::new(state_dir.join("state")));
@@ -283,7 +283,7 @@ enabled = false
     /// reconciliation does not quarantine it.
     pub fn preseed_sealed_file(dir: &Path, target_bytes: usize) {
         use std::io::Write;
-        let ts = chrono::Utc::now().timestamp_millis();
+        let ts = jiff::Timestamp::now().as_millisecond();
         let path = dir.join(format!(
             "preseed-{ts}-00000000000000000000000000-0000.ndjson"
         ));

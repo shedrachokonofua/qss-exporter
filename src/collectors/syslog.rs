@@ -134,7 +134,7 @@ fn entry_hash(entry: &SyslogEntry) -> String {
     hasher.update(field_str(&entry.severity).as_bytes());
     hasher.update(b"\0");
     hasher.update(field_str(&entry.message).as_bytes());
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 /// Select the entries to emit this cycle given the persisted cursor.
@@ -195,7 +195,7 @@ impl SyslogSink {
     fn write_cycle(
         &self,
         instance: &str,
-        now: chrono::DateTime<chrono::Utc>,
+        now: jiff::Timestamp,
         records: &[SyslogRecord],
     ) -> Result<(), CollectorError> {
         if records.is_empty() {
@@ -210,7 +210,7 @@ impl SyslogSink {
                 std::fs::set_permissions(&self.directory, std::fs::Permissions::from_mode(0o700));
         }
 
-        let stem = format!("{instance}-{}-syslog-0000", now.timestamp_millis());
+        let stem = format!("{instance}-{}-syslog-0000", crate::clock::unix_millis(now));
         let staging = self
             .directory
             .join(format!("{stem}{}", self.staging_suffix));
@@ -310,14 +310,9 @@ impl SyslogCollector {
         (collector, SyslogRenderer { metrics })
     }
 
-    fn to_record(
-        &self,
-        entry: &SyslogEntry,
-        instance: &str,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> SyslogRecord {
+    fn to_record(&self, entry: &SyslogEntry, instance: &str, now: jiff::Timestamp) -> SyslogRecord {
         SyslogRecord {
-            timestamp: now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            timestamp: crate::clock::format_millis(now),
             device_time: field_str(&entry.time),
             source_instance: instance.to_string(),
             source_type: "qss_syslog",
@@ -482,9 +477,9 @@ mod tests {
             staging_suffix: ".tmp".to_string(),
             sealed_suffix: ".ndjson".to_string(),
         };
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let records = vec![SyslogRecord {
-            timestamp: now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            timestamp: crate::clock::format_millis(now),
             device_time: "t1".to_string(),
             source_instance: "sw".to_string(),
             source_type: "qss_syslog",
@@ -585,7 +580,7 @@ mod tests {
         config.post_process();
         config.collectors.syslog.enabled = true;
         config.collectors.syslog.directory = out_dir.clone();
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let mut registry = prometheus_client::registry::Registry::default();
         let ctx = CollectorCtx {
             client,
@@ -602,7 +597,7 @@ mod tests {
             ".ndjson".to_string(),
         );
         let meta = SnapshotMeta {
-            snapshot_id: ulid::Ulid::new(),
+            snapshot_id: ulid::Ulid::generate(),
             collector: "syslog",
             source_type: "qss_syslog",
             source_instance: Arc::from("sw"),

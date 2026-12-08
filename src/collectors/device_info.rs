@@ -155,7 +155,7 @@ impl DeviceInfoCollector {
 }
 fn record(
     meta: &SnapshotMeta,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     d: &DeviceData,
     event: Option<&'static str>,
     content: &str,
@@ -345,7 +345,7 @@ mod tests {
         )
         .expect("test config");
         config.post_process();
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let clock = Arc::new(FakeClock::new(now));
         let mut registry = Registry::default();
         let self_metrics = crate::outputs::prometheus::SelfMetrics::new(&mut registry);
@@ -365,7 +365,7 @@ mod tests {
         let (collector, _, _) =
             DeviceInfoCollector::new(Duration::from_secs(30), Duration::from_secs(5));
         let meta = SnapshotMeta {
-            snapshot_id: ulid::Ulid::new(),
+            snapshot_id: ulid::Ulid::generate(),
             collector: "device_info",
             source_type: "qss_switch",
             source_instance: Arc::from("switch"),

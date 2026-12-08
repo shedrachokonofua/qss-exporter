@@ -5,7 +5,7 @@
 //! transition derivation rather than resurrecting phantom events.
 
 use crate::domain::snapshot::SnapshotStatus;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use tracing::warn;
@@ -14,7 +14,8 @@ use tracing::warn;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PrevState<T> {
     pub snapshot_id: String,
-    pub completed_at: DateTime<Utc>,
+    #[serde(with = "crate::clock::serde_timestamp")]
+    pub completed_at: Timestamp,
     pub status: SnapshotStatus,
     pub data: T,
 }
@@ -108,7 +109,7 @@ mod tests {
     fn sample(data: BTreeMap<String, String>) -> PrevState<BTreeMap<String, String>> {
         PrevState {
             snapshot_id: "01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string(),
-            completed_at: Utc::now(),
+            completed_at: Timestamp::now(),
             status: SnapshotStatus::Complete,
             data,
         }
@@ -134,6 +135,24 @@ mod tests {
         assert_eq!(loaded.snapshot_id, state.snapshot_id);
         assert_eq!(loaded.data, data);
         assert!(!directory.path().join("lldp.json.tmp").exists());
+    }
+
+    #[test]
+    fn persisted_timestamps_keep_chrono_precision() {
+        for (nanos, expected) in [
+            (0, "2025-07-12T00:01:23Z"),
+            (456_000_000, "2025-07-12T00:01:23.456Z"),
+            (456_100_000, "2025-07-12T00:01:23.456100Z"),
+            (456_789_123, "2025-07-12T00:01:23.456789123Z"),
+        ] {
+            let mut state = sample(BTreeMap::new());
+            state.completed_at = Timestamp::new(1_752_278_483, nanos).unwrap();
+            let json = serde_json::to_value(&state).unwrap();
+            assert_eq!(json["completed_at"], expected);
+            let decoded: PrevState<BTreeMap<String, String>> =
+                serde_json::from_value(json).unwrap();
+            assert_eq!(decoded.completed_at, state.completed_at);
+        }
     }
 
     #[test]

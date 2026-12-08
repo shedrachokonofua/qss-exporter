@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use reqwest::Certificate;
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -624,7 +624,7 @@ impl Drop for ProbeGuard {
 }
 
 fn check_record_encoding(results: &mut Vec<CheckResult>) {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let record = ObservationRecord {
         timestamp: now,
         schema_version: 1,
@@ -647,7 +647,7 @@ fn check_record_encoding(results: &mut Vec<CheckResult>) {
         attributes: serde_json::Map::new(),
     };
     let control = json!({
-        "timestamp": now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "timestamp": crate::clock::format_millis(now),
         "schema_version": 1,
         "observation_id": "check-control",
         "kind": "snapshot_complete",

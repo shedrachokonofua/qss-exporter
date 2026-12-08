@@ -1,16 +1,12 @@
 {
   description = "qss-exporter — Prometheus exporter and NDJSON observation pipeline for QNAP QSS switches";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
-    fenix = {
-      url = "github:nix-community/fenix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-  };
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.rust-overlay.url = "github:oxalica/rust-overlay";
+  inputs.rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
 
   outputs =
-    { self, nixpkgs, fenix }:
+    { self, nixpkgs, rust-overlay }:
     let
       systems = [
         "x86_64-linux"
@@ -20,68 +16,13 @@
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
 
-      # Fenix's pre-built tarballs fail chmod in the nix sandbox.
-      # Wrap each component with a tar-based unpack that uses
-      # --no-same-permissions so the sandbox does not reject the operation.
-      safeComponent = component: component.overrideAttrs (_: {
-        dontMakeSourcesWritable = true;
-        sourceRoot = "";
-        unpackPhase = ''
-          runHook preUnpack
-          mkdir unpacked
-          tar -xf "$src" -C unpacked --no-same-permissions
-          cd unpacked/*
-          runHook postUnpack
-        '';
-      });
-
-      # Build a combined 1.97.0 toolchain from Fenix's raw components.
-      # Each component is wrapped with safeComponent for the sandbox.
-      mkToolchain =
-        system:
-        let
-          pkgs = import nixpkgs { inherit system; };
-          raw = fenix.packages.${system}.fromToolchainName {
-            name = "1.97.0";
-            sha256 = "sha256-OATSZm98Es5kIFuqaba+UvkQtFsVgJEBMmS+t6od5/U=";
-          };
-          rustc = safeComponent raw.rustc-unwrapped;
-          rustStd = safeComponent raw.rust-std;
-          # rustfmt-preview's install.sh copies unpatchified ELF binaries whose
-          # interpreter is /lib64/ld-linux-x86-64.so.2.  That works on an FHS
-          # host but fails in the nix sandbox and CI's nixos/nix image (no
-          # /lib64).  Patch rustfmt and cargo-fmt to the nix dynamic linker.
-          rustfmt = (safeComponent raw.rustfmt-preview).overrideAttrs (old: {
-            nativeBuildInputs =
-              (old.nativeBuildInputs or [ ])
-              ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.patchelf;
-            installPhase = ''
-              patchShebangs install.sh
-              CFG_DISABLE_LDCONFIG=1 ./install.sh --prefix=$out
-              rm $out/lib/rustlib/{components,install.log,manifest-*,rust-installer-version,uninstall.sh} || true
-            '';
-            postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
-              for bin in $out/bin/rustfmt $out/bin/cargo-fmt; do
-                patchelf --set-interpreter "${pkgs.stdenv.cc.bintools.dynamicLinker}" "$bin"
-              done
-            '';
-          });
-        in
-        fenix.packages.${system}.combine [
-          (safeComponent raw.cargo)
-          rustc
-          rustStd
-          (safeComponent raw.clippy-preview-unwrapped)
-          rustfmt
-          (safeComponent raw.rust-src)
-        ];
     in
     {
       packages = forAllSystems (
         system:
         let
-          pkgs = import nixpkgs { inherit system; };
-          rustToolchain = mkToolchain system;
+          pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
+          rustToolchain = pkgs.rust-bin.stable."1.100.1".default;
           cargoToml = builtins.fromTOML (builtins.readFile ./Cargo.toml);
         in
         rec {
@@ -89,6 +30,8 @@
           qss-exporter = (pkgs.makeRustPlatform { cargo = rustToolchain; rustc = rustToolchain; }).buildRustPackage {
             pname = "qss-exporter";
             version = cargoToml.package.version;
+
+            nativeBuildInputs = [ pkgs.cmake pkgs.perl ];
 
             src = ./.;
             dontMakeSourcesWritable = true;
@@ -144,8 +87,8 @@
       devShells = forAllSystems (
         system:
         let
-          pkgs = import nixpkgs { inherit system; };
-          rustToolchain = mkToolchain system;
+          pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
+          rustToolchain = pkgs.rust-bin.stable."1.100.1".default;
         in
         {
           default = pkgs.mkShell {
@@ -153,6 +96,8 @@
 
             packages = [
               rustToolchain
+              pkgs.cmake
+              pkgs.perl
               pkgs.cargo-deny
               pkgs.curl
               pkgs.git

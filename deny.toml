@@ -20,6 +20,12 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# Reqwest's platform verifier depends on Mozilla's certificate data even when
+# this exporter configures an explicit set of TLS roots.
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [bans]
 # Multiple major versions of the same crate are a warning, not a hard failure.
 multiple-versions = "warn"

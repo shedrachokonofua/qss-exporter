@@ -3,7 +3,7 @@
 use super::delivery_files::WriteRequest;
 use crate::domain::observation::ObservationRecord;
 use crate::domain::snapshot::SnapshotMeta;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
@@ -35,7 +35,7 @@ impl DeliveryHandle {
         &self,
         meta: SnapshotMeta,
         records: Vec<ObservationRecord>,
-        completed_at: DateTime<Utc>,
+        completed_at: Timestamp,
     ) -> Result<(), WriteError> {
         let send_fut = async {
             let permit = self.tx.reserve().await.map_err(|error| {
