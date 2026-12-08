@@ -115,85 +115,26 @@ The histograms `qss_exporter_collector_duration_seconds` and
 `qss_exporter_api_request_duration_seconds` emit the `_bucket`, `_sum` and
 `_count` series listed below.
 
-<details>
-<summary>Switch metrics</summary>
-
-```text
-qss_device_info
-qss_temperature_celsius
-qss_temperature_max_celsius
-qss_fan_rpm
-qss_fan_rpm_min
-qss_fan_rpm_max
-qss_fan_count
-qss_port_receive_bytes
-qss_port_transmit_bytes
-qss_port_receive_errors
-qss_port_fcs_errors
-qss_port_link_up
-qss_port_speed_mbps
-qss_port_full_duplex
-qss_sfp_temperature_celsius
-qss_sfp_voltage_volts
-qss_sfp_tx_bias_raw
-qss_sfp_tx_power_raw
-qss_sfp_rx_power_raw
-qss_port_cable_info
-qss_port_fec_info
-qss_lacp_active_members
-qss_lacp_standby_members
-qss_lacp_aggr_mode
-qss_lldp_neighbor_count
-qss_mac_table_entries
-```
-
-</details>
-
-<details>
-<summary>Exporter and optional syslog metrics</summary>
-
-```text
-qss_exporter_build_info
-qss_exporter_collector_runs_total
-qss_exporter_collector_duration_seconds_bucket
-qss_exporter_collector_duration_seconds_sum
-qss_exporter_collector_duration_seconds_count
-qss_exporter_collector_last_success_timestamp_seconds
-qss_exporter_collector_consecutive_failures
-qss_exporter_collector_data_age_seconds
-qss_exporter_observations_total
-qss_exporter_observations_capped_total
-qss_exporter_observation_file_bytes
-qss_exporter_observation_records_written_total
-qss_exporter_observation_last_write_timestamp_seconds
-qss_exporter_observation_rotations_total
-qss_exporter_observation_sealed_files
-qss_exporter_observation_sealed_bytes
-qss_exporter_observation_oldest_sealed_age_seconds
-qss_exporter_observation_emergency_deletions_total
-qss_exporter_observation_data_loss_records_total
-qss_exporter_observation_staging_quarantined_total
-qss_exporter_observation_write_failures_total
-qss_exporter_observation_last_seal_timestamp_seconds
-qss_exporter_observation_staging_files
-qss_exporter_state_store_failures_total
-qss_exporter_session_logged_in
-qss_exporter_logins_total
-qss_exporter_relogins_total
-qss_exporter_api_requests_total
-qss_exporter_api_request_duration_seconds_bucket
-qss_exporter_api_request_duration_seconds_sum
-qss_exporter_api_request_duration_seconds_count
-qss_exporter_inflight_requests
-qss_syslog_entries_read_total
-qss_syslog_entries_emitted_total
-qss_syslog_rotations_detected_total
-```
+| Source | Metric names |
+|---|---|
+| Device and temperature | `qss_device_info`, `qss_temperature_celsius`, `qss_temperature_max_celsius` |
+| Fans | `qss_fan_rpm`, `qss_fan_rpm_min`, `qss_fan_rpm_max`, `qss_fan_count` |
+| Port traffic | `qss_port_receive_bytes`, `qss_port_transmit_bytes`, `qss_port_receive_errors`, `qss_port_fcs_errors` |
+| Port link and media | `qss_port_link_up`, `qss_port_speed_mbps`, `qss_port_full_duplex`, `qss_port_cable_info`, `qss_port_fec_info` |
+| SFP diagnostics | `qss_sfp_temperature_celsius`, `qss_sfp_voltage_volts`, `qss_sfp_tx_bias_raw`, `qss_sfp_tx_power_raw`, `qss_sfp_rx_power_raw` |
+| Link aggregation | `qss_lacp_active_members`, `qss_lacp_standby_members`, `qss_lacp_aggr_mode` |
+| Neighbor and forwarding tables | `qss_lldp_neighbor_count`, `qss_mac_table_entries` |
+| Exporter and collector health | `qss_exporter_build_info`, `qss_exporter_collector_runs_total`, `qss_exporter_collector_last_success_timestamp_seconds`, `qss_exporter_collector_consecutive_failures`, `qss_exporter_collector_data_age_seconds`, `qss_exporter_state_store_failures_total` |
+| Collector timing | `qss_exporter_collector_duration_seconds_bucket`, `qss_exporter_collector_duration_seconds_sum`, `qss_exporter_collector_duration_seconds_count` |
+| Session and API requests | `qss_exporter_session_logged_in`, `qss_exporter_logins_total`, `qss_exporter_relogins_total`, `qss_exporter_api_requests_total`, `qss_exporter_inflight_requests` |
+| API timing | `qss_exporter_api_request_duration_seconds_bucket`, `qss_exporter_api_request_duration_seconds_sum`, `qss_exporter_api_request_duration_seconds_count` |
+| Observation writes | `qss_exporter_observations_total`, `qss_exporter_observations_capped_total`, `qss_exporter_observation_file_bytes`, `qss_exporter_observation_records_written_total`, `qss_exporter_observation_last_write_timestamp_seconds`, `qss_exporter_observation_write_failures_total` |
+| Observation rotation and backlog | `qss_exporter_observation_rotations_total`, `qss_exporter_observation_sealed_files`, `qss_exporter_observation_sealed_bytes`, `qss_exporter_observation_oldest_sealed_age_seconds`, `qss_exporter_observation_last_seal_timestamp_seconds`, `qss_exporter_observation_staging_files` |
+| Observation loss and recovery | `qss_exporter_observation_emergency_deletions_total`, `qss_exporter_observation_data_loss_records_total`, `qss_exporter_observation_staging_quarantined_total` |
+| Syslog | `qss_syslog_entries_read_total`, `qss_syslog_entries_emitted_total`, `qss_syslog_rotations_detected_total` |
 
 Syslog is disabled by default and writes to its own directory, separate from
 the observation stream.
-
-</details>
 
 ## Observations and events
 
