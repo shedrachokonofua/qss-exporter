@@ -138,27 +138,54 @@ the observation stream.
 
 ## Observations and events
 
-Schema-v1 UTF-8 NDJSON carries the identity-bearing data that should not become
-high-cardinality metric labels. Implemented record kinds are `device`,
-`topology`, `fdb_entry`, `event`, and the `snapshot_complete` control record.
-The corresponding sources are `qss_switch`, `qss_lldp`, `qss_fdb` and
-`qss_exporter`; optional syslog uses `qss_syslog` in its separate stream.
+Schema-v1 UTF-8 NDJSON carries identity-bearing data that should not become
+high-cardinality metric labels. Each ordinary observation and terminal
+`snapshot_complete` control record has these fields:
 
-Implemented transition and delivery event names are:
+| Field | JSON type | Meaning |
+|---|---|---|
+| `timestamp` | string | UTC RFC3339 milliseconds; observation time or control completion time |
+| `schema_version` | integer | `1` |
+| `observation_id` | string | Deterministic 32-character lowercase hex ID; use to deduplicate replays |
+| `snapshot_id` | string | ULID for the collector cycle |
+| `source_instance` | string | Configured `switch.instance` |
+| `source_type` | string | Source vocabulary below |
+| `kind` | string | `device`, `topology`, `fdb_entry`, `event`, or control `snapshot_complete` |
 
-```text
-device_identity_changed
-lldp_neighbor_appeared
-lldp_neighbor_changed
-lldp_neighbor_disappeared
-fdb_entry_appeared
-fdb_entry_moved
-fdb_entry_disappeared
-telemetry_blind_spot_started
-telemetry_blind_spot_resolved
-observation_delivery_gap
-observation_cap_exceeded
-```
+Ordinary records additionally contain these fields; absent optional values are
+omitted, not serialized as `null`:
+
+| Field | JSON type | Presence and meaning |
+|---|---|---|
+| `event` | string | Optional; event name, including on `device` identity-change records |
+| `ip_address`, `mac_address`, `hostname`, `interface` | string | Optional identity or interface; MAC is lowercase colon-separated |
+| `network_segment`, `pool`, `state` | string | Optional source-specific context |
+| `valid_from` | string | Always present; UTC RFC3339 milliseconds |
+| `valid_until` | string | Optional; UTC RFC3339 milliseconds |
+| `confidence` | string | Always present; `authoritative`, `strong`, or `supporting` |
+| `attributes` | object | Always present; source-specific details |
+
+The last line of the final sealed file for a snapshot is a control record;
+earlier files in a split snapshot have no control record. It has the shared
+fields above and the following fields, but not the ordinary-only fields:
+
+| Field | JSON type | Presence and meaning |
+|---|---|---|
+| `collector` | string | Always present; collector name |
+| `started_at`, `completed_at` | string | Always present; UTC RFC3339 milliseconds |
+| `status` | string | Always present; `complete`, `partial`, or `failed` |
+| `record_count` | integer | Always present; ordinary records across the snapshot, excluding control |
+| `error_class` | string or null | Always present; bounded error class or explicit `null` |
+| `source_revision` | null | Always present; reserved, currently explicit `null` |
+
+| Event source | Event names |
+|---|---|
+| `qss_switch` | `device_identity_changed` |
+| `qss_lldp` | `lldp_neighbor_appeared`, `lldp_neighbor_changed`, `lldp_neighbor_disappeared` |
+| `qss_fdb` | `fdb_entry_appeared`, `fdb_entry_moved`, `fdb_entry_disappeared` |
+| `qss_exporter` | `telemetry_blind_spot_started`, `telemetry_blind_spot_resolved`, `observation_delivery_gap`, `observation_cap_exceeded` |
+
+Optional syslog uses `qss_syslog` in a separate stream.
 
 Transitions require complete current and previous snapshots; partial snapshots
 do not advance the baseline. Three consecutive collector failures start a
