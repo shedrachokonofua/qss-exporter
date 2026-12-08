@@ -25,15 +25,6 @@ other models or firmware. The validation used insecure TLS; production should
 pin a verified switch certificate. Tx bias and optical power units remain
 unconfirmed and are exported as raw values.
 
-## Contents
-
-- [Install and first scrape](#install-and-first-scrape)
-- [Reading the output](#reading-the-output)
-- [Metric catalog](#metric-catalog)
-- [Observations and events](#observations-and-events)
-- [Compatibility and safety](#compatibility-and-safety)
-- [Development and references](#development-and-references)
-
 ## Install and first scrape
 
 1. Build the default Nix package from this checkout (`nix` with flakes enabled):
