@@ -31,7 +31,8 @@
             pname = "qss-exporter";
             version = cargoToml.package.version;
 
-            nativeBuildInputs = [ pkgs.cmake pkgs.perl ];
+            nativeBuildInputs = [ pkgs.pkg-config ];
+            buildInputs = [ pkgs.aws-lc ];
 
             src = ./.;
             dontMakeSourcesWritable = true;
