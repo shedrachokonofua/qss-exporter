@@ -45,9 +45,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "awhile"
-version = "0.1.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "814f79abbf3470a7c4eb8986a0f0fd530273cf1827c6ab11fad09b3e144dd774"
+checksum = "4bb2f968e494b8c85fb6db0ae8372d9e39603bf2c79189ab353910e08a257725"
 dependencies = [
  "serde",
 ]

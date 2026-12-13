@@ -54,7 +54,7 @@ fastrand = "2.5"
 # dyn async traits
 async-trait = "0.1"
 # human-readable TOML durations
-awhile = { version = "0.1", features = ["serde"] }
+awhile = { version = "0.9", features = ["serde"] }
 
 [dev-dependencies]
 tempfile = "3.27"
