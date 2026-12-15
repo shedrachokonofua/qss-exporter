@@ -1,32 +1,12 @@
-# CI for qss-exporter. Rust jobs run inside the pinned nix devShell backed by
-# Aether's local Nix caches; release publishing uses so/ci-templates.
+# Use the pinned Rust toolchain for native checks. Nix still runs policy and packaging.
 stages: [lint, test, package, release]
 
 variables:
   CARGO_TERM_COLOR: "always"
 
 include:
+  - component: $CI_SERVER_FQDN/so/ci-templates/rust-cache@8fdbc599b3f48329ea5aa3d4db0bbea3ab70b94a
   - component: $CI_SERVER_FQDN/so/ci-templates/workflow@1
-  - component: $CI_SERVER_FQDN/so/ci-templates/nix-job@1
-    inputs:
-      job_name: fmt-check
-      stage: lint
-      command: "nix develop -c cargo fmt --check"
-  - component: $CI_SERVER_FQDN/so/ci-templates/nix-job@1
-    inputs:
-      job_name: clippy
-      stage: lint
-      command: "nix develop -c cargo clippy --all-targets --all-features -- -D warnings"
-  - component: $CI_SERVER_FQDN/so/ci-templates/nix-job@1
-    inputs:
-      job_name: unit-tests
-      stage: test
-      command: "nix develop -c cargo test --all-features --lib"
-  - component: $CI_SERVER_FQDN/so/ci-templates/nix-job@1
-    inputs:
-      job_name: integration-tests
-      stage: test
-      command: "nix develop -c cargo test --all-features --test e2e_emergency --test e2e_isolation --test e2e_metrics --test e2e_observations --test e2e_restart_no_phantom_events --test e2e_session --test e2e_shutdown"
   - component: $CI_SERVER_FQDN/so/ci-templates/nix-job@1
     inputs:
       job_name: dependency-policy
@@ -46,6 +26,48 @@ include:
       needs:
         - job: build:static-release
           artifacts: true
+
+.rust-native:
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  image: docker.io/library/rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
+  variables:
+    RUSTUP_TOOLCHAIN: "1.100.1"
+    CARGO_PROFILE_DEV_DEBUG: "0"
+    CARGO_PROFILE_TEST_DEBUG: "0"
+    CARGO_INCREMENTAL: "0"
+  retry:
+    max: 2
+    when: [runner_system_failure, unknown_failure, stuck_or_timeout_failure]
+
+fmt-check:
+  stage: lint
+  extends: .rust-native
+  script:
+    - rustup component add rustfmt
+    - cargo fmt --check
+
+clippy:
+  stage: lint
+  extends: [.rust-native, .aether-rust-cache]
+  script:
+    - rustup component add clippy
+    - cargo clippy --all-targets --all-features -- -D warnings
+
+unit-tests:
+  stage: test
+  extends: [.rust-native, .aether-rust-cache]
+  script:
+    - cargo test --all-features --lib
+
+integration-tests:
+  stage: test
+  extends: [.rust-native, .aether-rust-cache]
+  script:
+    - cargo test --all-features --test e2e_emergency --test e2e_isolation --test e2e_metrics --test e2e_observations --test e2e_restart_no_phantom_events --test e2e_session --test e2e_shutdown
 
 nix-package:
   artifacts:
