@@ -78,7 +78,7 @@ nix-package:
 # Deployment consumes the explicitly built, static release binary below.
 build:static-release:
   stage: package
-  image: messense/rust-musl-cross:x86_64-musl
+  image: messense/rust-musl-cross:x86_64-musl@sha256:3f1010eb48311dfde5d51f011163451940af34bd317355c4a8652ce6b4b61051
   variables:
     RUSTFLAGS: "-D warnings"
   script:
