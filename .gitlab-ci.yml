@@ -5,10 +5,18 @@ variables:
   CARGO_TERM_COLOR: "always"
 
 include:
-  - component: $CI_SERVER_FQDN/so/ci-templates/rust-cache@8fdbc599b3f48329ea5aa3d4db0bbea3ab70b94a
   - project: so/ci-templates
     ref: e6ffcce434709bd6f619cc08ef84277aed63bcb0
     file: /templates-v2/workflow/template.yml
+  - project: so/ci-templates
+    ref: e6ffcce434709bd6f619cc08ef84277aed63bcb0
+    file: /templates-v2/rust-workspace/template.yml
+    inputs:
+      module_sha: e6ffcce434709bd6f619cc08ef84277aed63bcb0
+      check_stage: lint
+      test_stage: test
+      release_stage: package
+      cargo_args: "--all-features"
   - project: so/ci-templates
     ref: e6ffcce434709bd6f619cc08ef84277aed63bcb0
     file: /templates-v2/nix-build/template.yml
@@ -38,48 +46,6 @@ include:
         - job: build:static-release
           artifacts: true
 
-.rust-native:
-  needs: []
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
-  image: docker.io/library/rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
-  variables:
-    RUSTUP_TOOLCHAIN: "1.100.1"
-    CARGO_PROFILE_DEV_DEBUG: "0"
-    CARGO_PROFILE_TEST_DEBUG: "0"
-    CARGO_INCREMENTAL: "0"
-  retry:
-    max: 2
-    when: [runner_system_failure, unknown_failure, stuck_or_timeout_failure]
-
-fmt-check:
-  stage: lint
-  extends: .rust-native
-  script:
-    - rustup component add rustfmt
-    - cargo fmt --check
-
-clippy:
-  stage: lint
-  extends: [.rust-native, .aether-rust-cache]
-  script:
-    - rustup component add clippy
-    - cargo clippy --all-targets --all-features -- -D warnings
-
-unit-tests:
-  stage: test
-  extends: [.rust-native, .aether-rust-cache]
-  script:
-    - cargo test --all-features --lib
-
-integration-tests:
-  stage: test
-  extends: [.rust-native, .aether-rust-cache]
-  script:
-    - cargo test --all-features --test e2e_emergency --test e2e_isolation --test e2e_metrics --test e2e_observations --test e2e_restart_no_phantom_events --test e2e_session --test e2e_shutdown
-
 nix-package:
   artifacts:
     name: "qss-exporter-${CI_COMMIT_SHORT_SHA}"
@@ -89,6 +55,7 @@ nix-package:
 # Deployment consumes the explicitly built, static release binary below.
 build:static-release:
   stage: package
+  tags: [build-stack-medium]
   image: messense/rust-musl-cross:x86_64-musl@sha256:3f1010eb48311dfde5d51f011163451940af34bd317355c4a8652ce6b4b61051
   variables:
     RUSTFLAGS: "-D warnings"
